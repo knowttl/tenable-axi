@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/knowttl/tenable-axi/compare/v0.1.8...v0.1.9) (2026-12-01)
+
+
+### Bug Fixes
+
+* send raw Tenable API writes directly ([#50](https://github.com/knowttl/tenable-axi/issues/50)) ([e29f633](https://github.com/knowttl/tenable-axi/commit/e29f633d219ffab9e8193a7f01e4be87013d9376))
+
 ## [0.1.8](https://github.com/knowttl/tenable-axi/compare/v0.1.7...v0.1.8) (2026-11-13)
 
 
