@@ -6,10 +6,10 @@ Only the exact origin `https://cloud.tenable.com` is supported.
 
 ## Write gates
 
-Writes require a file profile with `writes.allowWrites: true` and exact operation IDs in `writes.operations`, including for previews.
+Named writes require a file profile with `writes.allowWrites: true` and exact operation IDs in `writes.operations`, including for previews.
 There is no environment allowlist gate.
 For example, allow only `inventory-export-assets` to preview or create asset exports.
-Run a write without `--execute` to inspect its redacted preview.
+Run a named write without `--execute` to inspect its redacted preview.
 After reviewing the target and effect, repeat with `--execute --confirm '<exact preview confirmation>'`.
 `--dry-run` is explicit preview and excludes `--execute`.
 When a host supplies `TENABLE_AXI_CREDENTIAL_REVISION`, the confirmation is bound to a SHA-256 of that credential ID and revision.
@@ -31,7 +31,9 @@ State re-reads narrow races but do not provide atomic comparison where the API h
 
 `raw write` is an unguarded passthrough by owner decision: it sends API writes as freely as `raw get` sends reads.
 It needs no `writes.allowWrites`, operation allowlist, preview, `--confirm`, host approval or journal, and it never passes through the write coordinator.
-Only three checks refuse it before any request: `TENABLE_AXI_READ_ONLY` explicitly set to `1` or `true`, an environment profile, and the path and body security blocks.
+`TENABLE_AXI_READ_ONLY=1` or `true` blocks raw writes, while unset, `0` or `false` leaves them open for file profiles, subject to the path and body security blocks.
+The switch is case-insensitive, and an empty or malformed value fails closed with `CONFIG_INVALID`.
+Environment profiles cannot send raw writes.
 Unknown outcomes are never retried; read the target back before sending again.
 Named write commands keep every gate above.
 

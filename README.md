@@ -48,7 +48,8 @@ tenable-axi setup hooks
 npx skills add knowttl/tenable-axi --skill tenable-axi
 ```
 
-Hooks inject local profile, origin and write posture at session start; the skill supplies command discovery on demand.
+Hooks inject local profile, origin and the `readOnly` field for named-command write posture at session start.
+The skill supplies command discovery on demand.
 Both are optional, grant no permissions and work independently.
 Restart the agent session after installing hooks.
 The [compact agent guide](https://github.com/knowttl/tenable-axi/blob/main/skills/tenable-axi/SKILL.md) supplies investigation examples, output bounds, read allowlists and failure notes so agents can start without running help.
@@ -80,11 +81,14 @@ The [generated command reference](https://github.com/knowttl/tenable-axi/blob/ma
 
 Named write commands are read-only by default.
 A file profile must enable `writes.allowWrites` and allow each exact operation ID in `writes.operations`, including for previews.
-Preview first, then pass `--execute --confirm '<exact preview confirmation>'` to send once.
-`TENABLE_AXI_READ_ONLY=true` forces read-only for every write, including `raw write`, even when the profile allows writes.
-`raw write` needs no write profile scope, preview, `--confirm` or journal, sends once with the selected file profile keys, and is refused only by that override, an environment profile, or the path and body security blocks.
+For named writes, preview first, then pass `--execute --confirm '<exact preview confirmation>'` to send once.
+`TENABLE_AXI_READ_ONLY=1` or `true` forces read-only for every write, including `raw write`, even when the profile allows writes.
+An unset value, `0` or `false` leaves `raw write` open for file profiles, subject to the path and body security blocks.
+An empty or malformed value fails closed with `CONFIG_INVALID`.
+`raw write` sends once with the selected file profile keys and needs no write profile scope, preview, `--confirm` or journal.
 There is no `TENABLE_AXI_ALLOW_*` environment gate; configured operation allowlists control scope.
-A durable redacted journal records intent before sending; reconcile unknown outcomes before retrying.
+A durable redacted journal records named-command intent before sending.
+On `OUTCOME_UNKNOWN`, read the target back before sending again and never replay the original request.
 Credentials use environment/file SecretRefs, never inline secrets or arguments.
 Credential minting, users, roles and access-control administration stay blocked, including through `raw`; raw HTTP is limited to validated paths on the exact origin.
 See [write safety](https://github.com/knowttl/tenable-axi/blob/main/docs/safety.md) and the [permission ledger](https://github.com/knowttl/tenable-axi/blob/main/docs/design.md#complete-operation-ledger).
@@ -135,7 +139,8 @@ See [behavior](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md
 | `PERMISSION_DENIED` / HTTP 403 | Check licensing and the operation's privilege; run `doctor` for module-level advice. |
 | `CONFIG_INVALID` with environment credentials | Set both keys and use only the supported origin; partial environment profiles fail closed. |
 | `CONFIG_INSECURE` | Use an owned regular file with mode 600 on Unix or a protected Windows DACL. |
-| Writes refused | Check the file profile's operation allowlist and forced read-only setting. |
+| Named writes refused | Check the file profile's operation allowlist and forced read-only setting. |
+| Raw writes refused | Check that a file profile is selected, `TENABLE_AXI_READ_ONLY` is unset, `0` or `false`, and the path and body meet the security rules. |
 | Cursor rejected after collection changes | Restart without the cursor and retain the original selectors. |
 
 ## Contributing

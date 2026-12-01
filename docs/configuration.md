@@ -44,9 +44,9 @@ Any of these three environment profile fields triggers validation when no named 
 Environment profiles cannot enable writes.
 
 The [README environment table](../README.md#configuration) lists all tool-read environment settings, including hook installation variables.
-`TENABLE_AXI_READ_ONLY` accepts case-insensitive `1`/`true` to force read-only, or `0`/`false`/unset to retain configured policy.
-Forced read-only also refuses `raw write`, which otherwise sends without any profile write policy.
-Other values fail closed.
+`TENABLE_AXI_READ_ONLY` accepts case-insensitive `1` or `true` to force read-only for named writes and `raw write`.
+Unset, `0` or `false` leaves named writes subject to the configured policy and raw writes open for file profiles, subject to the path and body security blocks.
+Empty or malformed values fail closed with `CONFIG_INVALID` for named and raw writes.
 `TENABLE_AXI_WRITE_LOG` selects a private journal instead of the default state-directory `writes.log`.
 `TENABLE_AXI_CREDENTIAL_REVISION` is set by a host such as artium-axi to `<credential-id>:<revision>`, where the revision is a positive integer; other values fail closed with `CONFIG_INVALID`.
 Write previews then report `credential: {id, revision}` and the exact confirmation covers its SHA-256 instead of the raw ID.

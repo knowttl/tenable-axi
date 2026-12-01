@@ -28,6 +28,7 @@ Unknown root flags, including single-dash flags such as `-x`, report the valid h
 Credentials use the strict versioned config and SecretRefs described in [profiles and authentication](design.md#profiles-and-authentication).
 Run `tenable-axi config path` to find the platform config path, or set both `TENABLE_AXI_ACCESS_KEY` and `TENABLE_AXI_SECRET_KEY` for an environment profile.
 Run `tenable-axi auth status` to check sources and file security locally without printing key values; `accessKey` and `secretKey` report only `env` or `file`.
+The `readOnly` field in `auth status`, `home`, `hook` and `doctor` describes named-command write posture.
 Home and auth status omit environment variable names and private configuration/secret paths from output and guidance; auth status no longer exposes a `config` field, including through `--fields`.
 The package ships [axi-credential.schema.json](../axi-credential.schema.json) for hosts.
 
@@ -57,7 +58,9 @@ Use `raw get --path <path>` to read a validated absolute path, optionally with `
 Paths allow letters, digits, dots, dashes, underscores, tildes and slashes, but reject dot segments, repeated slashes and security administration route segments, including users, access groups, roles, permissions, credentials, keys and `share`.
 Use `raw write --method POST|PUT|PATCH|DELETE --path <path>` to send a mutation, optionally with `--query` and a JSON `--body-file` (or `-` for stdin, at most 1 MiB).
 `raw write` sends once on the first invocation, as freely as `raw get` reads: it needs no `writes.allowWrites`, `raw-write` operation, preview, `--confirm` or journal, and it does not use the write coordinator.
-It is refused before any request only when `TENABLE_AXI_READ_ONLY` is explicitly `1` or `true`, when the selected profile is an environment profile, or when the path or body hits a security block.
+`TENABLE_AXI_READ_ONLY=1` or `true` blocks raw writes, while unset, `0` or `false` leaves them open for file profiles, subject to the path and body security blocks.
+The switch is case-insensitive, and an empty or malformed value fails closed with `CONFIG_INVALID`.
+Environment profiles cannot send raw writes.
 Security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`, are rejected.
 Raw writes do not read the target state, detect no-ops or retry; on `OUTCOME_UNKNOWN`, read the target back before sending again.
 Successful raw responses stream bytes unchanged to stdout, including JSON, without redaction; the content type is reported on stderr, defaulting to `application/octet-stream` when absent.

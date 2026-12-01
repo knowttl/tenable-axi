@@ -141,7 +141,7 @@ Investigate Tenable One exposure and run explicitly guarded writes.
 | `tenable-axi tag value update` | Update platform tag value |
 
 Run each command with `--help` for concise help.
-Writes default to preview and require configured operation scope even for previews.
+Named writes default to preview and require configured operation scope even for previews.
 
 ## asset investigate
 

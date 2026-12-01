@@ -4,15 +4,19 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { main } from "../src/cli.js";
+import { constructTransport } from "../src/transport-core.js";
 import { fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
 
 const fixtures: ReturnType<typeof localFixture>[] = [];
+const fileProfileKeys = { accessKey: "synthetic-profile-access", secretKey: "synthetic-profile-secret" };
 function fixture(writes?: unknown) {
   const local = localFixture();
   fixtures.push(local);
-  Object.assign(local.env, { TENABLE_AXI_ACCESS_KEY: syntheticKeys.accessKey, TENABLE_AXI_SECRET_KEY: syntheticKeys.secretKey });
-  local.config({ example: writes === undefined ? {} : { writes } });
+  Object.assign(local.env, { TENABLE_AXI_ACCESS_KEY: syntheticKeys.accessKey, TENABLE_AXI_SECRET_KEY: syntheticKeys.secretKey,
+    EXAMPLE_ACCESS_KEY: fileProfileKeys.accessKey, EXAMPLE_SECRET_KEY: fileProfileKeys.secretKey });
+  local.config({ example: { accessKey: { env: "EXAMPLE_ACCESS_KEY" }, secretKey: { env: "EXAMPLE_SECRET_KEY" },
+    ...(writes === undefined ? {} : { writes }) } });
   const credentials = { home: local.home, env: local.env };
   async function run(args: string[], replies: Reply[] = [], onChunk?: (chunk: Uint8Array) => void | Promise<void>, profile = ["--profile", "example"]) {
     const upstream = fakeTransport(replies.map((reply) => reply.body !== undefined
@@ -25,7 +29,7 @@ function fixture(writes?: unknown) {
     try {
       await main(["raw", ...args, ...profile], { credentials, stdout: { write: (chunk) => { stdout += chunk; } },
         stderr: { write: (chunk) => { stderr += chunk; } }, rawOutput: (chunk) => { chunks.push(chunk); return onChunk?.(chunk); },
-        transportFactory: () => upstream.transport,
+        transportFactory: (options) => constructTransport(options, { bindings: {}, fetch: upstream.fetch }),
       });
       return { code: process.exitCode, data: stdout ? decode(stdout) as Record<string, any> : {}, bytes: Buffer.concat(chunks), stderr, requests: upstream.requests };
     } finally { process.exitCode = previous; }
@@ -278,7 +282,28 @@ test("raw write reports an unknown outcome without retry when the response strea
   expect(result.code).toBe(1);
   expect(result.bytes).toEqual(bytes);
   expect(result.data).toEqual({});
-  expect(decode(result.stderr.slice("Content-Type: application/json\n".length))).toMatchObject({ error: { code: "OUTCOME_UNKNOWN" } });
+  expect(decode(result.stderr.slice("Content-Type: application/json\n".length))).toMatchObject({
+    error: { code: "OUTCOME_UNKNOWN" }, help: ["Read the target back before sending again; never replay"],
+  });
+  expect(result.requests).toHaveLength(1);
+});
+
+test.each(["declared length", "streamed bytes"])("raw write reports an unknown outcome when %s exceed the response limit", async (source) => {
+  const f = fixture();
+  const limit = 128 * 1024 * 1024;
+  const stream = new ReadableStream<Uint8Array>({ start(controller) {
+    controller.enqueue(Uint8Array.of(0xff));
+    controller.enqueue(new Uint8Array(limit));
+    controller.close();
+  } });
+  const declared = source === "declared length";
+  const headers = declared ? { "content-length": String(limit + 1) } : undefined;
+  const result = await f.run(["write", ...patch(f)], [{ stream, ...(headers ? { headers } : {}) }]);
+  expect(result.code).toBe(1);
+  expect(result.bytes).toEqual(declared ? Buffer.alloc(0) : Buffer.from([0xff]));
+  expect(decode(result.stderr.slice("Content-Type: application/octet-stream\n".length))).toMatchObject({
+    error: { code: "OUTCOME_UNKNOWN" }, help: ["Read the target back before sending again; never replay"],
+  });
   expect(result.requests).toHaveLength(1);
 });
 
@@ -309,6 +334,7 @@ test.each([
   expect(result.requests).toHaveLength(1);
   const sent = result.requests[0]!;
   expect(sent.init.method).toBe("PATCH");
+  expect(new Headers(sent.init.headers).get("X-ApiKeys")).toBe(`accessKey=${fileProfileKeys.accessKey}; secretKey=${fileProfileKeys.secretKey}`);
   expect(new URL(sent.url).pathname).toBe("/api/v1/example");
   expect(new URL(sent.url).searchParams.get("mode")).toBe("full");
   expect(JSON.parse(String(sent.init.body))).toEqual({ name: "Example" });
@@ -349,11 +375,13 @@ test("raw write is refused before any request with an environment profile", asyn
   expect(result.requests).toHaveLength(0);
 });
 
-test.each(["--execute", "--confirm"])("raw write rejects the removed %s flag before any request", async (flag) => {
+test.each([
+  ["--execute", []], ["--dry-run", []], ["--confirm", ["example"]], ["--intent-id", ["synthetic-intent"]],
+])("raw write rejects the removed %s flag before any request", async (flag, values) => {
   const f = fixture();
-  const result = await f.run(["write", ...patch(f), flag, "true"]);
+  const result = await f.run(["write", ...patch(f), flag, ...values]);
   expect(result.code).toBe(2);
-  expect(result.data.error.code).toBe("VALIDATION_ERROR");
+  expect(result.data.error).toMatchObject({ code: "VALIDATION_ERROR", message: expect.stringMatching(new RegExp(`^Unknown .*: ${flag}$`)) });
   expect(result.requests).toHaveLength(0);
 });
 

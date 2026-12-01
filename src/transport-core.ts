@@ -60,6 +60,8 @@ export function constructTransport(options: TransportOptions, dependencies: {
     details: Omit<Partial<TransportError["error"]>, "code" | "message" | "operation"> = {}): never => {
     throw new TransportError({ code, message, operation, ...details }, help);
   };
+  const unknownOutcome = (operation: string): never => fail("OUTCOME_UNKNOWN", "Mutation outcome is unknown", operation,
+    ["Read the target back before sending again; never replay"]);
   if ((options.origin ?? TENABLE_ORIGIN) !== TENABLE_ORIGIN) {
     fail("CONFIG_INVALID", "Origin must be exactly https://cloud.tenable.com");
   }
@@ -225,19 +227,24 @@ export function constructTransport(options: TransportOptions, dependencies: {
         if (record.responseMode === "file" && downloading) file = contents;
         text = record.responseMode === "file" && downloading ? "" : contents.toString("utf8");
       } catch (error) {
+        if (record.effect === "write" && !(error instanceof TransportError && error.error.status !== undefined)) {
+          unknownOutcome(operation);
+        }
         if (error instanceof TransportError) throw error;
-        const code = record.effect === "write" ? "OUTCOME_UNKNOWN"
-          : input.signal?.aborted ? "REQUEST_CANCELLED" : timedOut ? "DEADLINE_EXCEEDED" : "TRANSPORT_FAILED";
-        fail(code, record.effect === "write" ? "Mutation outcome is unknown; read back before retrying"
-          : "Tenable request could not complete", operation, ["Check connectivity and retry the read when ready"]);
+        const code = input.signal?.aborted ? "REQUEST_CANCELLED" : timedOut ? "DEADLINE_EXCEEDED" : "TRANSPORT_FAILED";
+        fail(code, "Tenable request could not complete", operation, ["Check connectivity and retry the read when ready"]);
       } finally {
         clearTimeout(timer);
         input.signal?.removeEventListener("abort", abort);
       }
-      if (input.signal?.aborted) fail(record.effect === "write" ? "OUTCOME_UNKNOWN" : "REQUEST_CANCELLED",
-        "Request was cancelled", operation);
-      if (now() >= deadline) fail(record.effect === "write" ? "OUTCOME_UNKNOWN" : "DEADLINE_EXCEEDED",
-        "Invocation deadline exceeded", operation);
+      if (input.signal?.aborted) {
+        if (record.effect === "write") unknownOutcome(operation);
+        fail("REQUEST_CANCELLED", "Request was cancelled", operation);
+      }
+      if (now() >= deadline) {
+        if (record.effect === "write") unknownOutcome(operation);
+        fail("DEADLINE_EXCEEDED", "Invocation deadline exceeded", operation);
+      }
       if (response!.status >= 200 && response!.status < 300) {
         const contentType = response!.headers.get("content-type");
         if (input.raw) return { status: response!.status, body: streamed ? undefined : contents!, contentType };

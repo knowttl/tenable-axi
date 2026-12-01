@@ -43,7 +43,7 @@ No design research or automated test uses a live tenant or credential.
 | Export jobs | All five creation operations are writes; status, lists, and downloads are reads. |
 | Region | Exact commercial origin only; no alternate-origin flag or redirect. |
 | Hosted use | Shipped strict credential schema and importable catalogue for later artium-axi integration. |
-| Raw API | Captain-approved 2026-11-09: `raw get` reads any validated absolute path on the exact origin; `raw write` sends one method and path to a validated absolute path. Captain-amended 2026-11-30: `raw write` sends as freely as `raw get` reads, with no write profile scope, operation allowlist, preview, confirmation, host approval or journal, through a raw-only transport branch that never uses the write coordinator. Only an explicitly set `TENABLE_AXI_READ_ONLY`, the environment-profile bar and the path and body security blocks refuse it. Access-control, user, group, role and permission routes and body fields stay blocked. Named write commands keep every coordinator gate. |
+| Raw API | Captain-approved 2026-11-09: `raw get` reads any validated absolute path on the exact origin; `raw write` sends one method and path to a validated absolute path. Captain-amended 2026-11-30: `raw write` sends as freely as `raw get` reads, with no write profile scope, operation allowlist, preview, confirmation, host approval or journal, through a raw-only transport branch that never uses the write coordinator. See [raw write controls](#mutation-coordinator) for the read-only switch, environment-profile bar, and path and body security blocks. Named write commands keep every coordinator gate. |
 
 The [pyTenable library](https://github.com/tenable/pytenable) remains research reference material rather than a runtime dependency.
 The investigation of [pyTenable at b3ed887](https://github.com/tenable/pytenable/tree/b3ed887) found 21 exact matches to the 24 Exposure Management operations, two undocumented endpoints, and a different top-attack-paths route.
@@ -280,9 +280,10 @@ An empty success says, for example, `0 findings matched the selected filters`, w
 Denied, unavailable, and malformed responses are errors rather than empty states.
 Suggestions preserve profile and filters and use placeholders for unknown IDs.
 
-No arguments and `home` print a one-sentence description, profile/origin, effective read-only policy, and up to five live exposure cards when configured.
+No arguments and `home` print a one-sentence description, profile/origin, named-command write posture, and up to five live exposure cards when configured.
 An unconfigured home gives setup state without HTTP.
 The session hook prints a compact local-only profile summary, so session start does not implicitly contact the tenant.
+The `readOnly` field in `home`, `hook`, `doctor` and `auth status` describes named-command write posture.
 `auth status`, `profile list`, and `config path` are local and show sources rather than secret values.
 See [shipped behavior](behavior.md) for home/auth status metadata omissions and secret-source output.
 See [shipped behavior](behavior.md) for inventory defaults, finding counts, per-module doctor checks and connector failure details.
@@ -319,8 +320,11 @@ Downloads remain read-class despite the explicit local output effect; the host m
 
 Follow the [Vectra coordinator](https://github.com/knowttl/vectra-axi/blob/main/src/writes.ts): default read-only, immutable configured scope, explicit execution, durable redacted audit.
 Use upstream operation IDs from the ledger in `writes.operations`.
-An empty allowlist denies all mutations; wildcards, CLI flags, and env profiles cannot expand it.
-`TENABLE_AXI_READ_ONLY=true` overrides every profile, including export creation and `raw write`.
+An empty allowlist denies all named mutations, and wildcards, CLI flags, and env profiles cannot expand it.
+`TENABLE_AXI_READ_ONLY=1` or `true` forces read-only for named and raw writes.
+Unset, `0` or `false` leaves raw writes open for file profiles, subject to the path and body security blocks.
+An empty or malformed value fails closed with `CONFIG_INVALID`.
+Environment profiles cannot send raw writes.
 `raw write` is outside the coordinator: the transport sends validated raw routes without coordinator authorization, while every catalogue write binding still requires it.
 
 Enforce this order:
@@ -329,7 +333,7 @@ Enforce this order:
 2. Enforce forced read-only, `writes.allowWrites === true`, and explicit allowlist, including for previews.
 3. Read current state where supported and render a local redacted preview of target, current state, proposed payload, effect, and confirmation string.
 4. Without `--execute`, return the preview; explicit `--dry-run` does the same and is mutually exclusive with `--execute`.
-5. Require `--confirm` equal to the exact preview target for every v1 write and apply a host approval hook when supplied.
+5. Require `--confirm` equal to the exact preview target for every named write and apply a host approval hook when supplied.
 6. Durably reserve intent, re-read mutable targets, refuse changed preview state, send once through single-use authorization bound to sender/method/path/payload, and durably record outcome.
 
 Single-resource confirmation includes profile, kind, and UUID; creates include profile, kind, and exact proposed name.
@@ -341,13 +345,14 @@ A duplicate name with different state or an unverified 404 is not a no-op.
 Use the tag version field for concurrency and conditional headers only where documented.
 Re-reading narrows a race but does not provide atomic compare-and-set.
 
-The journal defaults to state-directory `writes.log`, with nonblank `TENABLE_AXI_WRITE_LOG` override for hosts.
+The named-write journal defaults to state-directory `writes.log`, with nonblank `TENABLE_AXI_WRITE_LOG` override for hosts.
 It is logically append-only, private, redacted, and serialized under an exclusive lock, preserving prior records through atomic replacement and flushing before success.
 Intent metadata includes time, audit ID, profile, operation, target/digest, and effect; outcome includes status and result.
 Exclude keys, headers, bodies, and export contents.
 Duplicate durable intent IDs, malformed journals, and unresolved locks block sends; never automatically remove a lock.
 Intent recording failure means no send; outcome recording failure reports possible remote success.
-An ambiguous disconnect/timeout returns `OUTCOME_UNKNOWN`, audit ID, and read-back guidance without replay.
+An ambiguous failure after sending returns `OUTCOME_UNKNOWN` and read-back guidance for both named and raw writes.
+Named writes also report an audit ID.
 Read back exports through job/status commands when possible; never claim an unknown create did not happen.
 The journal is an audit aid, not tamper-proof or a server-side exactly-once guarantee.
 
@@ -423,7 +428,7 @@ Register both keys and the composed header with the host output scanner.
 Block setup, local credential/profile/config commands, caller config/profile selection, origin/credential overrides, and arbitrary server paths.
 Review stdin/uploaded-file flags explicitly and map export outputs through controlled artifacts.
 The host write switch adds a gate; it cannot bypass the native allowlist, preview, exact confirmation, or journal of named write commands.
-`raw write` has none of those native gates, so hosts refuse it only by setting `TENABLE_AXI_READ_ONLY=true`.
+Hosts force `raw write` into read-only mode by setting `TENABLE_AXI_READ_ONLY=true`.
 Add bounded health read and credential guidance, and test fake reads/writes, denied overrides, download artifacts, and redaction through the published package.
 Hosted callers share one service user's rate budget, so structured throttling must fit the host deadline.
 
