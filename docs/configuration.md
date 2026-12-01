@@ -45,6 +45,7 @@ Environment profiles cannot enable writes.
 
 The [README environment table](../README.md#configuration) lists all tool-read environment settings, including hook installation variables.
 `TENABLE_AXI_READ_ONLY` accepts case-insensitive `1`/`true` to force read-only, or `0`/`false`/unset to retain configured policy.
+Forced read-only also refuses `raw write`, which otherwise sends without any profile write policy.
 Other values fail closed.
 `TENABLE_AXI_WRITE_LOG` selects a private journal instead of the default state-directory `writes.log`.
 `TENABLE_AXI_CREDENTIAL_REVISION` is set by a host such as artium-axi to `<credential-id>:<revision>`, where the revision is a positive integer; other values fail closed with `CONFIG_INVALID`.

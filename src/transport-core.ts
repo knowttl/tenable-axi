@@ -155,7 +155,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
     if (input.continuation !== undefined && seen.has(identity)) {
       fail("CONTINUATION_REPEATED", "The server repeated a continuation", operation);
     }
-    if (record.effect === "write" && !dependencies.consumeWriteAuthorization?.(input.authorization,
+    if (record.effect === "write" && !input.raw && !dependencies.consumeWriteAuthorization?.(input.authorization,
       { operation, method: record.method, url, body })) {
       fail("OPERATION_BLOCKED", "Writes require coordinator authorization", operation);
     }

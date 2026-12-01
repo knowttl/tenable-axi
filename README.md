@@ -11,7 +11,8 @@ Investigate Tenable One exposure and run explicitly guarded writes
 Tenable One spans inventory, attack paths and business workflows with different routes and permissions.
 Agents and the humans running them need bounded evidence instead of large responses and guessed API calls.
 tenable-axi exposes reviewed commands, validates responses and returns compact TOON with next-step hints.
-Reads stay bounded, and writes require explicit scope, a preview and exact confirmation.
+Reads stay bounded, and named writes require explicit scope, a preview and exact confirmation.
+`raw write` is the deliberate exception: it sends API writes as freely as `raw get` reads.
 
 ## Quickstart
 
@@ -71,20 +72,21 @@ The [generated command reference](https://github.com/knowttl/tenable-axi/blob/ma
 | `tag category/value/assignment/exclusion/asset-filter` | Inspect and manage platform tags | Read/write | [Platform tags](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#platform-tags) |
 | `initiative`, `combination` | Manage Exposure Response workflows | Read/write | [Exposure Response](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#exposure-response) |
 | `export` | Create jobs, check status and download results | Read/write | [Exports](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#inventory-exports) |
-| `raw` | Read API paths and send guarded writes | Read/write | [Raw API](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#raw-api) |
+| `raw` | Read API paths and send writes directly | Read/write | [Raw API](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#raw-api) |
 | `auth`, `profile`, `config`, `doctor` | Inspect setup and module access | Local/read | [Doctor](https://github.com/knowttl/tenable-axi/blob/main/docs/commands.md#doctor) |
 | `setup hooks`, `hook` | Install integrations and read local context | Local | [Integration](https://github.com/knowttl/tenable-axi/blob/main/docs/agent-integration.md) |
 
 ## Safety
 
-Writes are read-only by default.
+Named write commands are read-only by default.
 A file profile must enable `writes.allowWrites` and allow each exact operation ID in `writes.operations`, including for previews.
 Preview first, then pass `--execute --confirm '<exact preview confirmation>'` to send once.
-`TENABLE_AXI_READ_ONLY=true` forces read-only even when the profile allows writes.
+`TENABLE_AXI_READ_ONLY=true` forces read-only for every write, including `raw write`, even when the profile allows writes.
+`raw write` needs no write profile scope, preview, `--confirm` or journal, sends once with the selected file profile keys, and is refused only by that override, an environment profile, or the path and body security blocks.
 There is no `TENABLE_AXI_ALLOW_*` environment gate; configured operation allowlists control scope.
 A durable redacted journal records intent before sending; reconcile unknown outcomes before retrying.
 Credentials use environment/file SecretRefs, never inline secrets or arguments.
-Credential minting, users, roles and access-control administration stay blocked; raw HTTP is limited to validated paths on the exact origin.
+Credential minting, users, roles and access-control administration stay blocked, including through `raw`; raw HTTP is limited to validated paths on the exact origin.
 See [write safety](https://github.com/knowttl/tenable-axi/blob/main/docs/safety.md) and the [permission ledger](https://github.com/knowttl/tenable-axi/blob/main/docs/design.md#complete-operation-ledger).
 
 ## Configuration
@@ -99,7 +101,7 @@ See [write safety](https://github.com/knowttl/tenable-axi/blob/main/docs/safety.
 | `TENABLE_AXI_PROFILE` | Named profile, overridden by `--profile` | Environment profile, configured default, or sole profile |
 | `TENABLE_AXI_ACCESS_KEY`, `TENABLE_AXI_SECRET_KEY` | Complete environment credential pair | Unset |
 | `TENABLE_AXI_ORIGIN` | Environment profile origin; only the exact commercial origin is valid | `https://cloud.tenable.com` |
-| `TENABLE_AXI_READ_ONLY` | Force read-only with `1` or `true` | Unset; profile policy applies |
+| `TENABLE_AXI_READ_ONLY` | Force read-only with `1` or `true`, including `raw write` | Unset; named writes follow profile policy and `raw write` is open |
 | `TENABLE_AXI_WRITE_LOG` | Private journal path | State directory's `writes.log` |
 | `TENABLE_AXI_CREDENTIAL_REVISION` | Host credential binding as `<credential-id>:<revision>`; bound into write confirmations | Unset; confirmations carry no credential binding |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute Unix config/state bases | `~/.config`, `~/.local/state` |

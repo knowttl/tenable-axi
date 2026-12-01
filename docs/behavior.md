@@ -33,7 +33,7 @@ The package ships [axi-credential.schema.json](../axi-credential.schema.json) fo
 
 The internal transport enforces the exact commercial origin, reviewed catalogue bindings or validated raw paths, escaped paths, scoped continuations, and redirect refusal.
 One transport instance represents one invocation, sharing the [transport budgets](design.md#transport-contract) across pages and retries.
-Read operations may retry 429/502/503/504 twice; writes require coordinator authorization and never replay automatically.
+Read operations may retry 429/502/503/504 twice; named writes require coordinator authorization, raw writes send without it, and no write replays automatically.
 Transport errors carry a stable code, operation, optional HTTP status and `retryAfter` in milliseconds, plus bounded redacted guidance.
 For 2xx responses handled as JSON that fail parsing or transport schema validation, `RESPONSE_INVALID` includes the HTTP `status`, `contentType`, `shape` and `shapeTruncated`; schema failures also include `issues`, `issuePaths` and `issuePathsTruncated`.
 This includes non-JSON bodies such as HTML login pages, whose shape reports only a root `string` type.
@@ -55,11 +55,11 @@ State readers establish no-ops and include concurrency fields in the compared st
 
 Use `raw get --path <path>` to read a validated absolute path, optionally with `--query`; requests stay on the exact commercial origin.
 Paths allow letters, digits, dots, dashes, underscores, tildes and slashes, but reject dot segments, repeated slashes and security administration route segments, including users, access groups, roles, permissions, credentials, keys and `share`.
-Use `raw write --method POST|PUT|PATCH|DELETE --path <path>` for a guarded mutation, optionally with `--query` and a JSON `--body-file` (or `-` for stdin, at most 1 MiB).
-Security administration fields in write bodies are rejected.
-The file profile must enable `writes.allowWrites` and include `raw-write` in `writes.operations`, including for preview; the read-only override, exact confirmation and durable journal apply.
-Preview first, then pass `--execute --confirm '<exact preview confirmation>'` to send once.
-Raw writes do not read the target state or detect no-ops; reconcile unknown outcomes before retrying.
+Use `raw write --method POST|PUT|PATCH|DELETE --path <path>` to send a mutation, optionally with `--query` and a JSON `--body-file` (or `-` for stdin, at most 1 MiB).
+`raw write` sends once on the first invocation, as freely as `raw get` reads: it needs no `writes.allowWrites`, `raw-write` operation, preview, `--confirm` or journal, and it does not use the write coordinator.
+It is refused before any request only when `TENABLE_AXI_READ_ONLY` is explicitly `1` or `true`, when the selected profile is an environment profile, or when the path or body hits a security block.
+Security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`, are rejected.
+Raw writes do not read the target state, detect no-ops or retry; on `OUTCOME_UNKNOWN`, read the target back before sending again.
 Successful raw responses stream bytes unchanged to stdout, including JSON, without redaction; the content type is reported on stderr, defaulting to `application/octet-stream` when absent.
 `raw get --out <new-file>` instead saves the unredacted bytes to a new file and returns metadata; an incomplete file is removed.
 Responses are bounded at 128 MiB and share the transport deadline and request budget; errors after streaming starts go to stderr, so stdout can contain a partial response.

@@ -105,10 +105,11 @@ Local reads: \`auth status\`, \`profile list\`, \`config path\`, \`hook\`, help 
 Configured home reads up to five live cards; the optional hook reads local posture only.
 
 Exclude all \`create/update/delete/bulk-delete\`, \`tag assignment add/remove\`, \`export * start\` and \`raw write\` commands from read allowlists.
-Writes require a file profile's \`allowWrites\` and exact operation allowlist even for previews, followed by \`--execute\` and the exact preview \`--confirm\` string.
-\`TENABLE_AXI_READ_ONLY=true\` forces read-only.
+Named writes require a file profile's \`allowWrites\` and exact operation allowlist even for previews, followed by \`--execute\` and the exact preview \`--confirm\` string.
+\`raw write\` sends once immediately with no profile scope, preview, confirmation or journal.
+\`TENABLE_AXI_READ_ONLY=true\` forces read-only, including for \`raw write\`.
 Export downloads read remotely but create a local file at an explicit new output path; \`setup hooks\` changes local integration files and needs explicit installation intent.
-Users, roles, access control and credential minting are unavailable; raw HTTP is available through \`raw get\` and guarded \`raw write\` on validated paths.
+Users, roles, access control and credential minting are unavailable; raw HTTP is available through \`raw get\` and \`raw write\` on validated paths.
 
 ## Help and failures
 

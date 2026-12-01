@@ -4,7 +4,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { main } from "../src/cli.js";
-import { constructWriteCoordinator } from "../src/writes-core.js";
 import { fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
 
@@ -15,7 +14,7 @@ function fixture(writes?: unknown) {
   Object.assign(local.env, { TENABLE_AXI_ACCESS_KEY: syntheticKeys.accessKey, TENABLE_AXI_SECRET_KEY: syntheticKeys.secretKey });
   local.config({ example: writes === undefined ? {} : { writes } });
   const credentials = { home: local.home, env: local.env };
-  async function run(args: string[], replies: Reply[] = [], onChunk?: (chunk: Uint8Array) => void | Promise<void>) {
+  async function run(args: string[], replies: Reply[] = [], onChunk?: (chunk: Uint8Array) => void | Promise<void>, profile = ["--profile", "example"]) {
     const upstream = fakeTransport(replies.map((reply) => reply.body !== undefined
       ? { ...reply, headers: { "content-type": "application/json", ...reply.headers } } : reply), {});
     let stdout = "";
@@ -24,10 +23,9 @@ function fixture(writes?: unknown) {
     const previous = process.exitCode;
     process.exitCode = 0;
     try {
-      await main(["raw", ...args, "--profile", "example"], { credentials, stdout: { write: (chunk) => { stdout += chunk; } },
+      await main(["raw", ...args, ...profile], { credentials, stdout: { write: (chunk) => { stdout += chunk; } },
         stderr: { write: (chunk) => { stderr += chunk; } }, rawOutput: (chunk) => { chunks.push(chunk); return onChunk?.(chunk); },
         transportFactory: () => upstream.transport,
-        writeCoordinatorFactory: (options) => constructWriteCoordinator(options, { credentials, operations: {}, bindings: {}, fetch: upstream.fetch }),
       });
       return { code: process.exitCode, data: stdout ? decode(stdout) as Record<string, any> : {}, bytes: Buffer.concat(chunks), stderr, requests: upstream.requests };
     } finally { process.exitCode = previous; }
@@ -39,7 +37,6 @@ function fixture(writes?: unknown) {
 }
 afterEach(() => { for (const local of fixtures.splice(0)) local.cleanup(); });
 
-const writable = { allowWrites: true, operations: ["raw-write"] };
 const patch = (f: ReturnType<typeof fixture>) => ["--method", "PATCH", "--path", "/api/v1/example", "--body-file", f.body];
 
 test("raw get exits after its deadline when stdout is stalled", async () => {
@@ -115,24 +112,22 @@ test.each([
   expect(result.requests).toHaveLength(0);
 });
 
-test.each(["POST", "PUT", "PATCH", "DELETE"])("raw write refuses access groups with %s before preview", async (method) => {
-  const f = fixture(writable);
-  const result = await f.run(["write", "--method", method, "--path", "/v2/access-groups/example", "--execute", "--confirm", "any"]);
+test.each(["POST", "PUT", "PATCH", "DELETE"])("raw write refuses access groups with %s before any request", async (method) => {
+  const f = fixture();
+  const result = await f.run(["write", "--method", method, "--path", "/v2/access-groups/example"]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
-  expect(existsSync(f.journal)).toBe(false);
 });
 
 test.each([
   ["POST", "/sensors/ot/linking-key"], ["PUT", "/credentials/example"],
   ["PATCH", "/credentials/example"], ["DELETE", "/credentials/example"], ["POST", "/scanners/example/key"],
   ["POST", "/api/v3/initiatives/example/share/example"], ["DELETE", "/api/v3/initiatives/example/share/example"],
-])("raw write refuses %s %s before preview", async (method, path) => {
-  const f = fixture(writable);
-  const result = await f.run(["write", "--method", method, "--path", path, "--execute", "--confirm", "any"]);
+])("raw write refuses %s %s before any request", async (method, path) => {
+  const f = fixture();
+  const result = await f.run(["write", "--method", method, "--path", path]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
-  expect(existsSync(f.journal)).toBe(false);
 });
 
 test("raw get streams non-JSON bytes with their content type", async () => {
@@ -148,10 +143,8 @@ test("raw get streams non-JSON bytes with their content type", async () => {
 test.each([
   ["get", undefined], ["get", "application/json"], ["write", undefined], ["write", "application/json"],
 ])("raw %s streams ambiguous bytes before completion with content type %s", async (command, contentType) => {
-  const f = fixture(writable);
-  const preview = command === "write" ? await f.run(["write", ...patch(f)]) : undefined;
-  const args = command === "write" ? ["write", ...patch(f), "--execute", "--confirm", preview!.data.preview.confirm]
-    : ["get", "--path", "/api/v1/export/example/download"];
+  const f = fixture();
+  const args = command === "write" ? ["write", ...patch(f)] : ["get", "--path", "/api/v1/export/example/download"];
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({ start(value) { controller = value; } });
   let observed!: (chunk: Uint8Array) => void;
@@ -180,10 +173,8 @@ test("raw get sends errors to stderr after a stream disconnects", async () => {
 });
 
 test.each(["get", "write"])("raw %s waits for the output sink and reports its failure", async (command) => {
-  const f = fixture(writable);
-  const preview = command === "write" ? await f.run(["write", ...patch(f)]) : undefined;
-  const args = command === "write" ? ["write", ...patch(f), "--execute", "--confirm", preview!.data.preview.confirm]
-    : ["get", "--path", "/api/v1/example"];
+  const f = fixture();
+  const args = command === "write" ? ["write", ...patch(f)] : ["get", "--path", "/api/v1/example"];
   let release!: () => void;
   let received!: () => void;
   const blocked = new Promise<void>((resolve) => { release = resolve; });
@@ -234,10 +225,9 @@ test.each([undefined, "application/json"])("raw get returns a large binary respo
 });
 
 test.each([undefined, "application/json"])("raw write returns a large binary response with content type %s", async (contentType) => {
-  const f = fixture(writable);
-  const preview = await f.run(["write", ...patch(f)]);
+  const f = fixture();
   const bytes = Buffer.alloc(21 * 1024 * 1024, 0xff);
-  const result = await f.run(["write", ...patch(f), "--execute", "--confirm", preview.data.preview.confirm],
+  const result = await f.run(["write", ...patch(f)],
     [{ bytes, ...(contentType ? { headers: { "content-type": contentType } } : {}) }]);
   expect(result.code).toBe(0);
   expect(result.bytes.equals(bytes)).toBe(true);
@@ -272,31 +262,24 @@ test("raw get passes through non-JSON bytes labelled as JSON", async () => {
   expect(result.bytes).toEqual(bytes);
 });
 
-test("raw write passes through a non-JSON response and journals the outcome", async () => {
-  const f = fixture(writable);
-  const preview = await f.run(["write", ...patch(f)]);
+test("raw write passes through a non-JSON response", async () => {
+  const f = fixture();
   const bytes = Buffer.from([0xff, 0x00]);
-  const result = await f.run(["write", ...patch(f), "--execute", "--confirm", preview.data.preview.confirm],
-    [{ bytes, headers: { "content-type": "application/octet-stream" } }]);
+  const result = await f.run(["write", ...patch(f)], [{ bytes, headers: { "content-type": "application/octet-stream" } }]);
   expect(result.code).toBe(0);
   expect(result.bytes).toEqual(bytes);
   expect(result.stderr).toBe("Content-Type: application/octet-stream\n");
-  const records = readFileSync(f.journal, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-  expect(records.map((record) => [record.kind, record.result ?? null])).toEqual([["intent", null], ["outcome", "SUCCESS"]]);
 });
 
-test("raw write journals an unknown outcome when the response stream disconnects", async () => {
-  const f = fixture(writable);
-  const preview = await f.run(["write", ...patch(f)]);
+test("raw write reports an unknown outcome without retry when the response stream disconnects", async () => {
+  const f = fixture();
   const bytes = Buffer.from("partial");
-  const result = await f.run(["write", ...patch(f), "--execute", "--confirm", preview.data.preview.confirm],
-    [{ disconnectAfter: bytes, headers: { "content-type": "application/json" } }]);
+  const result = await f.run(["write", ...patch(f)], [{ disconnectAfter: bytes, headers: { "content-type": "application/json" } }]);
   expect(result.code).toBe(1);
   expect(result.bytes).toEqual(bytes);
   expect(result.data).toEqual({});
   expect(decode(result.stderr.slice("Content-Type: application/json\n".length))).toMatchObject({ error: { code: "OUTCOME_UNKNOWN" } });
-  const records = readFileSync(f.journal, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-  expect(records.map((record) => [record.kind, record.result ?? null])).toEqual([["intent", null], ["outcome", "OUTCOME_UNKNOWN"]]);
+  expect(result.requests).toHaveLength(1);
 });
 
 test("raw get reports an upstream permission denial as a permission error", async () => {
@@ -307,82 +290,85 @@ test("raw get reports an upstream permission denial as a permission error", asyn
 });
 
 test("raw get still answers when forced read-only blocks writes", async () => {
-  const f = fixture(writable);
+  const f = fixture();
   f.env.TENABLE_AXI_READ_ONLY = "true";
   const result = await f.run(["get", "--path", "/api/v1/t1/tags/properties"], [{ body: { items: [] } }]);
   expect(result.code).toBe(0);
   expect(result.bytes.toString()).toBe('{"items":[]}');
 });
 
-test("raw write is refused before any request when the profile does not enable writes", async () => {
-  const f = fixture();
-  const result = await f.run(["write", ...patch(f)]);
-  expect(result.data.error.code).toBe("WRITES_DISABLED");
-  expect(result.requests).toHaveLength(0);
-  expect(existsSync(f.journal)).toBe(false);
-});
-
-test("raw write is refused when raw-write is absent from the operation list", async () => {
-  const f = fixture({ allowWrites: true, operations: [] });
-  const result = await f.run(["write", ...patch(f)]);
-  expect(result.data.error.code).toBe("OPERATION_NOT_WRITABLE");
-  expect(result.requests).toHaveLength(0);
-});
-
-test("forced read-only blocks raw writes even with execution flags", async () => {
-  const f = fixture(writable);
-  f.env.TENABLE_AXI_READ_ONLY = "true";
-  const result = await f.run(["write", ...patch(f), "--execute", "--confirm", "any"]);
-  expect(result.data.error.code).toBe("WRITES_DISABLED");
-  expect(result.requests).toHaveLength(0);
-});
-
-test("raw write previews the exact method and path without sending", async () => {
-  const f = fixture(writable);
-  const result = await f.run(["write", ...patch(f)]);
+test.each([
+  ["a profile without write settings", undefined],
+  ["a profile with writes disabled", { allowWrites: false, operations: [] }],
+  ["a profile without raw-write in its operation list", { allowWrites: true, operations: [] }],
+])("raw write sends the method, path, query and body once with %s and no confirmation or journal", async (_, writes) => {
+  const f = fixture(writes);
+  const result = await f.run(["write", ...patch(f), "--query", "mode=full"], [{ status: 200, body: { id: "example" } }]);
   expect(result.code).toBe(0);
-  expect(result.data).toMatchObject({ kind: "dry-run", preview: { operation: "raw-write", target: { kind: "PATCH /api/v1/example" } } });
-  expect(result.requests).toHaveLength(0);
+  expect(result.bytes.toString()).toBe('{"id":"example"}');
+  expect(result.requests).toHaveLength(1);
+  const sent = result.requests[0]!;
+  expect(sent.init.method).toBe("PATCH");
+  expect(new URL(sent.url).pathname).toBe("/api/v1/example");
+  expect(new URL(sent.url).searchParams.get("mode")).toBe("full");
+  expect(JSON.parse(String(sent.init.body))).toEqual({ name: "Example" });
   expect(existsSync(f.journal)).toBe(false);
+});
+
+test.each(["POST", "PUT", "DELETE"])("raw write sends %s without a body", async (method) => {
+  const f = fixture();
+  const result = await f.run(["write", "--method", method, "--path", "/api/v1/example"], [{ status: 204 }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toHaveLength(1);
+  expect(result.requests[0]!.init.method).toBe(method);
+  expect(result.requests[0]!.init.body).toBeUndefined();
+});
+
+test.each(["0", "false"])("raw write sends when TENABLE_AXI_READ_ONLY is explicitly %s", async (value) => {
+  const f = fixture();
+  f.env.TENABLE_AXI_READ_ONLY = value;
+  const result = await f.run(["write", ...patch(f)], [{ status: 200, body: {} }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toHaveLength(1);
+});
+
+test.each(["1", "true", "TRUE"])("raw write is refused before any request when TENABLE_AXI_READ_ONLY is %s", async (value) => {
+  const f = fixture();
+  f.env.TENABLE_AXI_READ_ONLY = value;
+  const result = await f.run(["write", ...patch(f)]);
+  expect(result.code).toBe(1);
+  expect(result.data.error.code).toBe("WRITES_DISABLED");
+  expect(result.requests).toHaveLength(0);
+});
+
+test("raw write is refused before any request with an environment profile", async () => {
+  const f = fixture();
+  const result = await f.run(["write", ...patch(f)], [], undefined, []);
+  expect(result.code).toBe(1);
+  expect(result.data.error.code).toBe("WRITES_DISABLED");
+  expect(result.requests).toHaveLength(0);
+});
+
+test.each(["--execute", "--confirm"])("raw write rejects the removed %s flag before any request", async (flag) => {
+  const f = fixture();
+  const result = await f.run(["write", ...patch(f), flag, "true"]);
+  expect(result.code).toBe(2);
+  expect(result.data.error.code).toBe("VALIDATION_ERROR");
+  expect(result.requests).toHaveLength(0);
 });
 
 test("raw write refuses access-control fields in the body before any request", async () => {
-  const f = fixture(writable);
+  const f = fixture();
   writeFileSync(f.body, JSON.stringify({ name: "Example", permissions: ["admin"] }));
   const result = await f.run(["write", ...patch(f)]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
 });
 
-test.each(["POST", "PUT", "PATCH", "DELETE"])("raw %s refuses nested ACLs before preview", async (method) => {
-  const f = fixture(writable);
+test.each(["POST", "PUT", "PATCH", "DELETE"])("raw %s refuses nested ACLs before any request", async (method) => {
+  const f = fixture();
   writeFileSync(f.body, JSON.stringify({ nested: [{ acl: [{ permission: "read", type: "user", uuid: "example" }] }] }));
   const result = await f.run(["write", "--method", method, "--path", "/shared-collections/example", "--body-file", f.body]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
-  expect(existsSync(f.journal)).toBe(false);
-});
-
-test("raw write rejects a confirmation that does not match the preview", async () => {
-  const f = fixture(writable);
-  const result = await f.run(["write", ...patch(f), "--execute", "--confirm", "wrong"]);
-  expect(result.data.error.code).toBe("CONFIRM_MISMATCH");
-  expect(result.requests).toHaveLength(0);
-  expect(existsSync(f.journal)).toBe(false);
-});
-
-test("raw write sends the confirmed method, path and body once and journals the outcome", async () => {
-  const f = fixture(writable);
-  const preview = await f.run(["write", ...patch(f)]);
-  const created = await f.run(["write", ...patch(f), "--execute", "--confirm", preview.data.preview.confirm, "--intent-id", "synthetic-raw"],
-    [{ status: 200, body: { id: "example" } }]);
-  expect(created.code).toBe(0);
-  expect(created.bytes.toString()).toBe('{"id":"example"}');
-  expect(created.requests).toHaveLength(1);
-  const sent = created.requests[0]!;
-  expect(sent.init.method).toBe("PATCH");
-  expect(new URL(sent.url).pathname).toBe("/api/v1/example");
-  expect(JSON.parse(String(sent.init.body))).toEqual({ name: "Example" });
-  const records = readFileSync(f.journal, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
-  expect(records.map((record) => [record.kind, record.result ?? null])).toEqual([["intent", null], ["outcome", "SUCCESS"]]);
 });

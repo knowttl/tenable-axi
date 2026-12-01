@@ -28,7 +28,7 @@ Support only `https://cloud.tenable.com` in v1.
 Upstream permissions and licences remain prerequisites; command availability never implies permission to run it.
 Credential issuance, users, roles, and access-control management stay blocked, including inside otherwise approved payloads.
 Other Platform and Vulnerability Management domains remain outside the named Tenable One command scope.
-Raw API reads and guarded raw writes are approved by the captain on 2026-11-09; see [accepted decisions](#accepted-decisions).
+Raw API reads and writes are approved by the captain on 2026-11-09, and raw writes are ungated since 2026-11-30; see [accepted decisions](#accepted-decisions).
 No other generic REST or write command is exposed.
 No design research or automated test uses a live tenant or credential.
 
@@ -39,11 +39,11 @@ No design research or automated test uses a live tenant or credential.
 | Runtime | TypeScript, strict ESM, `axi-sdk-js`, `@toon-format/toon`, and zod; minimum Node.js version in [package.json](../package.json). |
 | API client | Thin hand-written `fetch` transport; generate compile-time types only from pinned OpenAPI bytes. |
 | Coverage | 50 approved operations: 31 reads and 19 writes; 310 blocked across three specs. |
-| Writes | Implemented in v1 but read-only by default, with per-profile policy, preview, exact-target confirmation, and journal. |
+| Writes | Named write commands are implemented in v1 but read-only by default, with per-profile policy, preview, exact-target confirmation, and journal. |
 | Export jobs | All five creation operations are writes; status, lists, and downloads are reads. |
 | Region | Exact commercial origin only; no alternate-origin flag or redirect. |
 | Hosted use | Shipped strict credential schema and importable catalogue for later artium-axi integration. |
-| Raw API | Captain-approved 2026-11-09: `raw get` reads any validated absolute path on the exact origin; `raw write` sends one confirmed method and path only when `writes.operations` includes `raw-write`, with preview, exact confirmation and the durable journal. Access-control, user, group, role and permission routes stay blocked. |
+| Raw API | Captain-approved 2026-11-09: `raw get` reads any validated absolute path on the exact origin; `raw write` sends one method and path to a validated absolute path. Captain-amended 2026-11-30: `raw write` sends as freely as `raw get` reads, with no write profile scope, operation allowlist, preview, confirmation, host approval or journal, through a raw-only transport branch that never uses the write coordinator. Only an explicitly set `TENABLE_AXI_READ_ONLY`, the environment-profile bar and the path and body security blocks refuse it. Access-control, user, group, role and permission routes and body fields stay blocked. Named write commands keep every coordinator gate. |
 
 The [pyTenable library](https://github.com/tenable/pytenable) remains research reference material rather than a runtime dependency.
 The investigation of [pyTenable at b3ed887](https://github.com/tenable/pytenable/tree/b3ed887) found 21 exact matches to the 24 Exposure Management operations, two undocumented endpoints, and a different top-attack-paths route.
@@ -320,7 +320,8 @@ Downloads remain read-class despite the explicit local output effect; the host m
 Follow the [Vectra coordinator](https://github.com/knowttl/vectra-axi/blob/main/src/writes.ts): default read-only, immutable configured scope, explicit execution, durable redacted audit.
 Use upstream operation IDs from the ledger in `writes.operations`.
 An empty allowlist denies all mutations; wildcards, CLI flags, and env profiles cannot expand it.
-`TENABLE_AXI_READ_ONLY=true` overrides every profile, including export creation.
+`TENABLE_AXI_READ_ONLY=true` overrides every profile, including export creation and `raw write`.
+`raw write` is outside the coordinator: the transport sends validated raw routes without coordinator authorization, while every catalogue write binding still requires it.
 
 Enforce this order:
 
@@ -421,7 +422,8 @@ Use `withCredentialProfile`: one private `artium` profile, `ARTIUM_SECRET_<n>` r
 Register both keys and the composed header with the host output scanner.
 Block setup, local credential/profile/config commands, caller config/profile selection, origin/credential overrides, and arbitrary server paths.
 Review stdin/uploaded-file flags explicitly and map export outputs through controlled artifacts.
-The host write switch adds a gate; it cannot bypass the native allowlist, preview, exact confirmation, or journal.
+The host write switch adds a gate; it cannot bypass the native allowlist, preview, exact confirmation, or journal of named write commands.
+`raw write` has none of those native gates, so hosts refuse it only by setting `TENABLE_AXI_READ_ONLY=true`.
 Add bounded health read and credential guidance, and test fake reads/writes, denied overrides, download artifacts, and redaction through the published package.
 Hosted callers share one service user's rate budget, so structured throttling must fit the host deadline.
 

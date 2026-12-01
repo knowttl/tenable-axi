@@ -41,8 +41,7 @@ export async function main(argv = process.argv.slice(2), options: { credentials?
         if (argv[0] === "setup") return setupHooks(argv);
         if (argv[0] === "tag" && !["list", "properties"].includes(argv[1] ?? "")) return store.redactor.payload(await platformTagCommand(argv, store, options.transportFactory,
           options.writeCoordinatorFactory ?? ((flags) => createWriteCoordinator(flags, options.credentials)))) as Record<string, unknown>;
-        if (argv[0] === "raw") return store.redactor.payload(await rawCommand(argv, store, options.transportFactory,
-          options.writeCoordinatorFactory ?? ((flags) => createWriteCoordinator(flags, options.credentials)), (chunk, contentType, signal) => {
+        if (argv[0] === "raw") return store.redactor.payload(await rawCommand(argv, store, options.transportFactory, (chunk, contentType, signal) => {
             if (!rawStream) (options.stderr ?? process.stderr).write(`Content-Type: ${contentType ?? "application/octet-stream"}\n`);
             rawStream = true;
             return (options.rawOutput ?? ((bytes) => new Promise<void>((resolve, reject) => {
