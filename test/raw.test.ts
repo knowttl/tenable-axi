@@ -367,7 +367,7 @@ test("raw write refuses access-control fields in the body before any request", a
 
 test.each(["POST", "PUT", "PATCH", "DELETE"])("raw %s refuses nested ACLs before any request", async (method) => {
   const f = fixture();
-  writeFileSync(f.body, JSON.stringify({ nested: [{ acl: [{ permission: "read", type: "user", uuid: "example" }] }] }));
+  writeFileSync(f.body, JSON.stringify({ nested: [{ acl: [] }] }));
   const result = await f.run(["write", "--method", method, "--path", "/shared-collections/example", "--body-file", f.body]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
