@@ -28,7 +28,7 @@ Unknown root flags, including single-dash flags such as `-x`, report the valid h
 Credentials use the strict versioned config and SecretRefs described in [profiles and authentication](design.md#profiles-and-authentication).
 Run `tenable-axi config path` to find the platform config path, or set both `TENABLE_AXI_ACCESS_KEY` and `TENABLE_AXI_SECRET_KEY` for an environment profile.
 Run `tenable-axi auth status` to check sources and file security locally without printing key values; `accessKey` and `secretKey` report only `env` or `file`.
-The `readOnly` field in `auth status`, `home`, `hook` and `doctor` describes named-command write posture.
+The `readOnly` field in `auth status`, `home`, `hook` and `doctor` describes named-command write posture and can be `true` even when the selected file profile can send raw writes.
 Home and auth status omit environment variable names and private configuration/secret paths from output and guidance; auth status no longer exposes a `config` field, including through `--fields`.
 The package ships [axi-credential.schema.json](../axi-credential.schema.json) for hosts.
 
@@ -57,12 +57,13 @@ State readers establish no-ops and include concurrency fields in the compared st
 Use `raw get --path <path>` to read a validated absolute path, optionally with `--query`; requests stay on the exact commercial origin.
 Paths allow letters, digits, dots, dashes, underscores, tildes and slashes, but reject dot segments, repeated slashes and security administration route segments, including users, access groups, roles, permissions, credentials, keys and `share`.
 Use `raw write --method POST|PUT|PATCH|DELETE --path <path>` to send a mutation, optionally with `--query` and a JSON `--body-file` (or `-` for stdin, at most 1 MiB).
-`raw write` sends once on the first invocation, as freely as `raw get` reads: it needs no `writes.allowWrites`, `raw-write` operation, preview, `--confirm` or journal, and it does not use the write coordinator.
-`TENABLE_AXI_READ_ONLY=1` or `true` blocks raw writes, while unset, `0` or `false` leaves them open for file profiles, subject to the path and body security blocks.
-The switch is case-insensitive, and an empty or malformed value fails closed with `CONFIG_INVALID`.
-Environment profiles cannot send raw writes.
+`raw write` sends immediately with the selected file profile's keys, without a preview, configured write scope, host approval or an audit journal.
+The former `--execute`, `--dry-run`, `--confirm` and `--intent-id` flags are rejected as unknown with `VALIDATION_ERROR` before any upstream request.
+Environment profiles cannot send raw writes, and file profiles are subject to the [`TENABLE_AXI_READ_ONLY` override](configuration.md#selection-and-environment).
 Security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`, are rejected.
-Raw writes do not read the target state, detect no-ops or retry; on `OUTCOME_UNKNOWN`, read the target back before sending again.
+Raw writes perform a single send without a state read or no-op detection.
+An interrupted send or response, or a response that exceeds the byte limit after sending, can return `OUTCOME_UNKNOWN`.
+Read the target back before sending again after `OUTCOME_UNKNOWN`.
 Successful raw responses stream bytes unchanged to stdout, including JSON, without redaction; the content type is reported on stderr, defaulting to `application/octet-stream` when absent.
 `raw get --out <new-file>` instead saves the unredacted bytes to a new file and returns metadata; an incomplete file is removed.
 Responses are bounded at 128 MiB and share the transport deadline and request budget; errors after streaming starts go to stderr, so stdout can contain a partial response.

@@ -14,9 +14,9 @@ After reviewing the target and effect, repeat with `--execute --confirm '<exact 
 `--dry-run` is explicit preview and excludes `--execute`.
 When a host supplies `TENABLE_AXI_CREDENTIAL_REVISION`, the confirmation is bound to a SHA-256 of that credential ID and revision.
 A confirmation from a different credential or revision is refused with `CREDENTIAL_CHANGED` before any upstream request or journal intent; preview again to obtain a new confirmation.
-`TENABLE_AXI_READ_ONLY=1` or `true` blocks every mutation regardless of configured policy, including `raw write`.
+The [`TENABLE_AXI_READ_ONLY` override](configuration.md#selection-and-environment) applies independently of profile write settings.
 The durable private journal records redacted intent before a single send.
-Unknown outcomes include audit IDs and read-back guidance; reconcile them before retrying.
+Unknown outcomes for named writes include audit IDs and read-back guidance; reconcile them before retrying.
 Writes never replay automatically.
 State re-reads narrow races but do not provide atomic comparison where the API has no conditional writes.
 
@@ -29,13 +29,7 @@ State re-reads narrow races but do not provide atomic comparison where the API h
 
 ## Raw writes
 
-`raw write` is an unguarded passthrough by owner decision: it sends API writes as freely as `raw get` sends reads.
-It needs no `writes.allowWrites`, operation allowlist, preview, `--confirm`, host approval or journal, and it never passes through the write coordinator.
-`TENABLE_AXI_READ_ONLY=1` or `true` blocks raw writes, while unset, `0` or `false` leaves them open for file profiles, subject to the path and body security blocks.
-The switch is case-insensitive, and an empty or malformed value fails closed with `CONFIG_INVALID`.
-Environment profiles cannot send raw writes.
-Unknown outcomes are never retried; read the target back before sending again.
-Named write commands keep every gate above.
+See [raw API behavior](behavior.md#raw-api) for passthrough controls, immediate sends and unknown outcomes.
 
 ## Upstream permissions
 

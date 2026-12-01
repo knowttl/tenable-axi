@@ -43,7 +43,7 @@ No design research or automated test uses a live tenant or credential.
 | Export jobs | All five creation operations are writes; status, lists, and downloads are reads. |
 | Region | Exact commercial origin only; no alternate-origin flag or redirect. |
 | Hosted use | Shipped strict credential schema and importable catalogue for later artium-axi integration. |
-| Raw API | Captain-approved 2026-11-09: `raw get` reads any validated absolute path on the exact origin; `raw write` sends one method and path to a validated absolute path. Captain-amended 2026-11-30: `raw write` sends as freely as `raw get` reads, with no write profile scope, operation allowlist, preview, confirmation, host approval or journal, through a raw-only transport branch that never uses the write coordinator. See [raw write controls](#mutation-coordinator) for the read-only switch, environment-profile bar, and path and body security blocks. Named write commands keep every coordinator gate. |
+| Raw API | Captain-approved 2026-11-09 for validated paths on the exact origin. Captain-amended 2026-11-30 to send raw writes immediately through the [raw transport branch](#transport-contract). See [raw API behavior](behavior.md#raw-api) for the passthrough controls and [mutation coordinator](#mutation-coordinator) for the named-write gates. |
 
 The [pyTenable library](https://github.com/tenable/pytenable) remains research reference material rather than a runtime dependency.
 The investigation of [pyTenable at b3ed887](https://github.com/tenable/pytenable/tree/b3ed887) found 21 exact matches to the 24 Exposure Management operations, two undocumented endpoints, and a different top-attack-paths route.
@@ -118,6 +118,8 @@ Strict command/profile/request validation is separate from tolerant response dec
 There is one network sink and no domain-level `fetch` call.
 Build catalogue paths from reviewed templates and escaped identifiers.
 Raw routes accept only validated absolute paths on the exact origin, never caller URLs.
+The transport sends validated raw requests without coordinator authorization.
+Every catalogue write binding requires coordinator authorization and must use its reviewed method and path.
 Require canonical origin `https://cloud.tenable.com`, without userinfo, path, query, fragment, alternate port, or alternate origin.
 Keep TLS verification enabled and set `redirect: error`.
 Validate continuation and download destinations before any send and refuse traversal or unregistered catalogue routes.
@@ -175,8 +177,8 @@ Config selection is `--config`, then `TENABLE_AXI_CONFIG`, then the platform def
 Profile selection is `--profile`, `TENABLE_AXI_PROFILE`, complete env profile, configured default, then sole profile.
 File-selected profiles ignore env profile fields, and partial env profiles fail instead of mixing sources.
 `TENABLE_AXI_ORIGIN` may select only the allowed origin; absence defaults to it.
-Env profiles cannot enable writes and command flags cannot widen the configured write policy.
-`TENABLE_AXI_READ_ONLY` accepts `1`/`true`, `0`/`false`, or unset, case-insensitively; other values fail closed with `CONFIG_INVALID`.
+Env profiles cannot enable writes and command flags cannot widen the configured named-write policy.
+See [configuration](configuration.md#selection-and-environment) for the `TENABLE_AXI_READ_ONLY` override.
 `TENABLE_AXI_CREDENTIAL_REVISION` carries the host's `<credential-id>:<revision>` binding, using the same environment convention as the other hosted AXI tools.
 When set, the write preview reports it as `credential: {id, revision}` and the exact confirmation covers its SHA-256, never the raw ID, so a rotated or substituted credential invalidates earlier confirmations with `CREDENTIAL_CHANGED`.
 Unset leaves previews and confirmations unchanged; a malformed value fails closed with `CONFIG_INVALID`.
@@ -242,7 +244,7 @@ This table defines selectors, extra flags, and compact projections; display fiel
 | `combination list/show/create/update/delete`, `combination filters` | List: `--type private\|shared\|tenable`; show/update/delete: `--id`; create/update: strict `--body-file` with name, query, is_public, optional description. | id, name, type; property, operators |
 
 `--body-file -` and explicit list files accept stdin; reject competing stdin consumers and enforce input size bounds.
-Payloads are operation-specific, reject unknown/security fields recursively, and cannot select a method/path.
+Named write payloads are operation-specific, reject unknown/security fields recursively, and cannot select a method/path.
 See [behavior reference](behavior.md) for shipped platform tag payloads and limits.
 Initiatives validate at most ten scope tags and documented combination/query limits without discovering owners through blocked endpoints.
 
@@ -283,7 +285,6 @@ Suggestions preserve profile and filters and use placeholders for unknown IDs.
 No arguments and `home` print a one-sentence description, profile/origin, named-command write posture, and up to five live exposure cards when configured.
 An unconfigured home gives setup state without HTTP.
 The session hook prints a compact local-only profile summary, so session start does not implicitly contact the tenant.
-The `readOnly` field in `home`, `hook`, `doctor` and `auth status` describes named-command write posture.
 `auth status`, `profile list`, and `config path` are local and show sources rather than secret values.
 See [shipped behavior](behavior.md) for home/auth status metadata omissions and secret-source output.
 See [shipped behavior](behavior.md) for inventory defaults, finding counts, per-module doctor checks and connector failure details.
@@ -321,11 +322,6 @@ Downloads remain read-class despite the explicit local output effect; the host m
 Follow the [Vectra coordinator](https://github.com/knowttl/vectra-axi/blob/main/src/writes.ts): default read-only, immutable configured scope, explicit execution, durable redacted audit.
 Use upstream operation IDs from the ledger in `writes.operations`.
 An empty allowlist denies all named mutations, and wildcards, CLI flags, and env profiles cannot expand it.
-`TENABLE_AXI_READ_ONLY=1` or `true` forces read-only for named and raw writes.
-Unset, `0` or `false` leaves raw writes open for file profiles, subject to the path and body security blocks.
-An empty or malformed value fails closed with `CONFIG_INVALID`.
-Environment profiles cannot send raw writes.
-`raw write` is outside the coordinator: the transport sends validated raw routes without coordinator authorization, while every catalogue write binding still requires it.
 
 Enforce this order:
 
