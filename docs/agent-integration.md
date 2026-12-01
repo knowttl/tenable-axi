@@ -12,7 +12,8 @@ POSIX SessionStart hooks use the first executable on PATH only if it matches thi
 Windows SessionStart hooks and the OpenCode plugin invoke Node with the absolute hook script path; rerun setup after relocating Node or the installation.
 Repeated setup preserves unrelated integrations and makes no changes when already current.
 Restart the agent session after setup.
-The hook prints local profile/origin/write posture, resolves no secrets, and never contacts Tenable.
+The hook prints the local profile, origin and [`readOnly` status](behavior.md#credentials-and-transport).
+It resolves no secrets and never contacts Tenable.
 It follows the session's `TENABLE_AXI_PROFILE` and `TENABLE_AXI_CONFIG`, so select those explicitly when working with multiple tenants.
 Use `tenable-axi setup hooks --scope project` for project-local hook entries and the OpenCode plugin.
 User setup honors `CLAUDE_CONFIG_DIR` (default `~/.claude`), `CODEX_HOME` (default `~/.codex`), and `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`).

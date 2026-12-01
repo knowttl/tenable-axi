@@ -34,6 +34,8 @@ See [Change recipe and tests](docs/design.md#change-recipe-and-tests) for the co
 
 Follow [the design](docs/design.md) for credentials, closed transport and write guards.
 Inventory evidence never enables executable commands.
-Keys use SecretRefs, the origin is exactly `https://cloud.tenable.com`, and writes require configured scope, preview, exact confirmation and a durable redacted journal.
+Keys use SecretRefs, the origin is exactly `https://cloud.tenable.com`, and named write commands require configured scope, preview, exact confirmation and a durable redacted journal.
+`raw write` skips the coordinator gates and honours `TENABLE_AXI_READ_ONLY`, the environment-profile bar and the path and body security blocks.
+An empty or malformed `TENABLE_AXI_READ_ONLY` fails closed with `CONFIG_INVALID`.
 Never use live tenants or credentials in automated tests.
 Keep this public repository free of credentials, customer data, private paths and internal infrastructure details; use synthetic fixtures.

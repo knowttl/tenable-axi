@@ -1,22 +1,22 @@
 # Safety and permissions
 
-tenable-axi is read-only by default.
+Named write commands are read-only by default; [raw writes](#raw-writes) are the deliberate exception.
 Environment profiles cannot enable writes.
 Only the exact origin `https://cloud.tenable.com` is supported.
 
 ## Write gates
 
-Writes require a file profile with `writes.allowWrites: true` and exact operation IDs in `writes.operations`, including for previews.
+Named writes require a file profile with `writes.allowWrites: true` and exact operation IDs in `writes.operations`, including for previews.
 There is no environment allowlist gate.
 For example, allow only `inventory-export-assets` to preview or create asset exports.
-Run a write without `--execute` to inspect its redacted preview.
+Run a named write without `--execute` to inspect its redacted preview.
 After reviewing the target and effect, repeat with `--execute --confirm '<exact preview confirmation>'`.
 `--dry-run` is explicit preview and excludes `--execute`.
 When a host supplies `TENABLE_AXI_CREDENTIAL_REVISION`, the confirmation is bound to a SHA-256 of that credential ID and revision.
 A confirmation from a different credential or revision is refused with `CREDENTIAL_CHANGED` before any upstream request or journal intent; preview again to obtain a new confirmation.
-`TENABLE_AXI_READ_ONLY=1` or `true` blocks every mutation regardless of configured policy.
+The [`TENABLE_AXI_READ_ONLY` override](configuration.md#selection-and-environment) applies independently of profile write settings.
 The durable private journal records redacted intent before a single send.
-Unknown outcomes include audit IDs and read-back guidance; reconcile them before retrying.
+Unknown outcomes for named writes include audit IDs and read-back guidance; reconcile them before retrying.
 Writes never replay automatically.
 State re-reads narrow races but do not provide atomic comparison where the API has no conditional writes.
 
@@ -26,7 +26,10 @@ State re-reads narrow races but do not provide atomic comparison where the API h
 | Attack exports | `apa-export-attack-path`, `apa-export-attack-technique`, `apa-export-mitre-heatmap` | [Attack exports](behavior.md#attack-exports) |
 | Exposure Response | `initiatives-create/update/delete`, `combinations-create/update/delete` (one exact ID per verb) | [Exposure Response](behavior.md#exposure-response) |
 | Platform tags | Exact operation ID from the ledger for each category, value or assignment mutation | [Platform tags](behavior.md#platform-tags) |
-| Raw API | `raw-write`, which permits one confirmed method and path per send | [Raw API](behavior.md#raw-api) |
+
+## Raw writes
+
+See [raw API behavior](behavior.md#raw-api) for passthrough controls, immediate sends and unknown outcomes.
 
 ## Upstream permissions
 

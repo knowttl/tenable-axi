@@ -264,7 +264,10 @@ test("writes without coordinator authorization fail before the sink", async () =
 
 test("an interrupted write reports an unknown outcome without dependency or secret text", async () => {
   const fake = fakeTransport(["disconnect"], bindings, { allowWrites: true });
-  await expect(fake.transport.request("write")).rejects.toMatchObject({ error: { code: "OUTCOME_UNKNOWN", message: "Mutation outcome is unknown; read back before retrying" } });
+  await expect(fake.transport.request("write")).rejects.toMatchObject({
+    error: { code: "OUTCOME_UNKNOWN", message: "Mutation outcome is unknown" },
+    help: ["Read the target back before sending again; never replay"],
+  });
   expect(fake.requests).toHaveLength(1);
 });
 
@@ -348,8 +351,9 @@ test.each([
   const result = expect(fake.transport.request("raw", {
     raw: { method, path: "/api/v1/example" }, signal: controller.signal,
     rawOutput: (_, signal) => { outputSignal = signal; return phase === "initialization" ? stall() : stall; },
-  })).rejects.toMatchObject({ error: { code: method === "POST" ? "OUTCOME_UNKNOWN"
-    : cause === "deadline" ? "DEADLINE_EXCEEDED" : "REQUEST_CANCELLED" } });
+  })).rejects.toMatchObject(method === "POST" ? {
+    error: { code: "OUTCOME_UNKNOWN" }, help: ["Read the target back before sending again; never replay"],
+  } : { error: { code: cause === "deadline" ? "DEADLINE_EXCEEDED" : "REQUEST_CANCELLED" } });
   await started;
   if (cause === "deadline") await vi.advanceTimersByTimeAsync(20_000);
   else controller.abort();
