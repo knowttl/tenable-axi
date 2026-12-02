@@ -30,7 +30,7 @@ export const findingCountValues = {
   sensor_type: ["ACCURICS", "INVENTORY", "RAPID_7", "SECURITY_CENTER", "CARBON_BLACK", "TVDB", "AWS", "OT", "CONSEC", "WAS", "ASM", "NESSUS", "CLOUD_SCAN", "TIE"],
 };
 export const aliases: Record<InventoryKind, Record<string, string>> = {
-  asset: { class: "asset_class", exposureScore: "aes" }, finding: {}, software: { name: "application" },
+  asset: { class: "asset_class", exposureScore: "aes" }, finding: { cves: "finding_cves" }, software: { name: "application" },
 };
 export const wireFields: Record<InventoryKind, Record<string, z.ZodType>> = {
   asset: { id: z.string(), name: z.string(), asset_class: z.string(), aes: z.number(), acr: z.number() },
@@ -39,7 +39,7 @@ export const wireFields: Record<InventoryKind, Record<string, z.ZodType>> = {
 };
 export const extraFields: Record<InventoryKind, Record<string, z.ZodType>> = {
   asset: { fqdns: z.array(z.string()), last_observed_at: z.string() },
-  finding: { cves: z.array(z.string()), sensor_type: z.string(), last_observed_at: z.string() },
+  finding: { finding_cves: z.array(z.string()), sensor_type: z.string(), last_observed_at: z.string() },
   software: {},
 };
 export const propertyFields: Record<string, z.ZodType> = { key: z.string(), readable_name: z.string(), operators: z.array(z.string()),
