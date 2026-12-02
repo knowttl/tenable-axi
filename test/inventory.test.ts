@@ -25,7 +25,7 @@ afterEach(() => { for (const fixture of fixtures.splice(0)) fixture.cleanup(); v
 
 test("asset investigation resolves one candidate and returns selected finding evidence", async () => {
   const result = await fixture().run(["asset", "investigate", "--query", "example-device", "--fields", "id,severity,cves"], [
-    { body: page([asset], 1) }, { body: page([{ ...finding, extra_properties: { cves: ["CVE-2026-0001"] } }], 1) },
+    { body: page([asset], 1) }, { body: page([{ ...finding, extra_properties: { finding_cves: ["CVE-2026-0001"] } }], 1) },
   ]);
   expect(result).toMatchObject({ code: 0, data: {
     asset: { id: "asset-1", name: "Example device", class: "DEVICE", exposureScore: 913 },
@@ -37,6 +37,7 @@ test("asset investigation resolves one candidate and returns selected finding ev
     { filters: [{ property: "asset_id", operator: "=", value: ["asset-1"] }] },
   ]);
   expect(new URL(result.requests[0]!.url).searchParams.get("limit")).toBe("2");
+  expect(new URL(result.requests[1]!.url).searchParams.get("extra_properties")).toBe("finding_cves");
   expect(result.data.findings).toEqual([{ id: "finding-1", severity: "HIGH", cves: ["CVE-2026-0001"] }]);
 });
 
@@ -415,15 +416,17 @@ test("full-text and discovery hints quote config paths and embedded apostrophes"
 });
 
 test.each([
-  ["asset", asset, { fqdns: ["device.example"], last_observed_at: "2026-01-01T00:00:00Z" }],
-  ["finding", finding, { cves: ["CVE-2026-0001"], sensor_type: "NESSUS" }],
-] as const)("%s show includes the richer documented defaults", async (kind, row, extra) => {
+  ["asset", asset, { fqdns: ["device.example"], last_observed_at: "2026-01-01T00:00:00Z" },
+    { fqdns: ["device.example"], last_observed_at: "2026-01-01T00:00:00Z" }],
+  ["finding", finding, { finding_cves: ["CVE-2026-0001"], sensor_type: "NESSUS" },
+    { cves: ["CVE-2026-0001"], sensor_type: "NESSUS" }],
+] as const)("%s show includes the richer documented defaults", async (kind, row, wireExtra, expected) => {
   const result = await fixture().run([kind, "show", "--id", row.id], [{ body: page([{ ...row,
-    ...(kind === "finding" ? { asset_id: "asset-1" } : {}), extra_properties: extra }], 1) }]);
+    ...(kind === "finding" ? { asset_id: "asset-1" } : {}), extra_properties: wireExtra }], 1) }]);
   expect(result.code).toBe(0);
-  expect(result.data[kind]).toMatchObject(extra);
+  expect(result.data[kind]).toMatchObject(expected);
   if (kind === "finding") expect(result.data.finding).toMatchObject({ asset_id: "asset-1" });
-  expect(new URL(result.requests[0]!.url).searchParams.get("extra_properties")).toBe(Object.keys(extra).sort().join(","));
+  expect(new URL(result.requests[0]!.url).searchParams.get("extra_properties")).toBe(Object.keys(wireExtra).sort().join(","));
 });
 
 test("finding list includes its sensor source by default", async () => {
@@ -436,14 +439,15 @@ test.each([
   [["asset", "show", "--id", "asset-1"], asset, { fqdns: 42 }],
   [["asset", "show", "--id", "asset-1"], asset, { fqdns: [42] }],
   [["asset", "show", "--id", "asset-1"], asset, { last_observed_at: 42 }],
-  [["finding", "show", "--id", "finding-1"], finding, { cves: "CVE-2026-0001" }],
-  [["finding", "show", "--id", "finding-1"], finding, { cves: [42] }],
+  [["finding", "show", "--id", "finding-1"], finding, { finding_cves: "CVE-2026-0001" }],
+  [["finding", "show", "--id", "finding-1"], finding, { finding_cves: [42] }],
   [["finding", "list"], finding, { sensor_type: ["NESSUS"] }],
   [["asset", "list", "--fields", "id,fqdns"], asset, { fqdns: null }],
   [["asset", "show", "--id", "asset-1", "--fields", "last_observed_at"], asset, { last_observed_at: [] }],
-  [["finding", "list", "--fields", "id,cves"], finding, { cves: {} }],
+  [["finding", "list", "--fields", "id,cves"], finding, { finding_cves: {} }],
   [["finding", "show", "--id", "finding-1", "--fields", "sensor_type"], finding, { sensor_type: 42 }],
   [["asset", "list", "--extra-properties", "fqdns"], asset, { fqdns: false }],
+  [["finding", "list", "--extra-properties", "finding_cves"], finding, { finding_cves: "CVE-2026-0001" }],
   [["finding", "list", "--extra-properties", "last_observed_at"], finding, { last_observed_at: 42 }],
 ] as const)("%j rejects a malformed known extra field: %j", async (args, row, extra) => {
   const result = await fixture().run([...args], [{ body: page([{ ...row, extra_properties: extra }], 1) }]);
@@ -452,15 +456,16 @@ test.each([
 });
 
 test.each([
-  ["asset", asset, "fqdns,last_observed_at", { fqdns: [], last_observed_at: "2026-01-01T00:00:00Z" }, { fqdns: null, last_observed_at: null }],
-  ["finding", finding, "cves,sensor_type,last_observed_at", { cves: [], sensor_type: "NESSUS", last_observed_at: "2026-01-01T00:00:00Z" },
-    { cves: null, sensor_type: null, last_observed_at: null }],
-] as const)("%s explicit known extras retain valid values and null for absence", async (kind, row, fields, extra, missing) => {
+  ["asset", asset, "fqdns,last_observed_at", { fqdns: [], last_observed_at: "2026-01-01T00:00:00Z" },
+    { fqdns: [], last_observed_at: "2026-01-01T00:00:00Z" }, { fqdns: null, last_observed_at: null }],
+  ["finding", finding, "cves,sensor_type,last_observed_at", { finding_cves: [], sensor_type: "NESSUS", last_observed_at: "2026-01-01T00:00:00Z" },
+    { cves: [], sensor_type: "NESSUS", last_observed_at: "2026-01-01T00:00:00Z" }, { cves: null, sensor_type: null, last_observed_at: null }],
+] as const)("%s explicit known extras retain valid values and null for absence", async (kind, row, fields, wireExtra, expected, missing) => {
   const f = fixture();
   const args = [kind, "show", "--id", row.id, "--fields", fields];
-  const present = await f.run(args, [{ body: page([{ ...row, extra_properties: extra }], 1) }]);
+  const present = await f.run(args, [{ body: page([{ ...row, extra_properties: wireExtra }], 1) }]);
   expect(present.code).toBe(0);
-  expect(present.data[kind]).toEqual(extra);
+  expect(present.data[kind]).toEqual(expected);
   const absent = await f.run(args, [{ body: page([{ ...row, extra_properties: {} }], 1) }]);
   expect(absent.code).toBe(0);
   expect(absent.data[kind]).toEqual(missing);
