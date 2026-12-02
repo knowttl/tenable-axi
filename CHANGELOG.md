@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.10](https://github.com/knowttl/tenable-axi/compare/v0.1.9...v0.1.10) (2026-12-02)
+
+
+### Bug Fixes
+
+* map finding cves display field to finding_cves ([#53](https://github.com/knowttl/tenable-axi/issues/53)) ([afcd6a9](https://github.com/knowttl/tenable-axi/commit/afcd6a9edf500bc508d33754de6f10faefd9863c))
+
 ## [0.1.9](https://github.com/knowttl/tenable-axi/compare/v0.1.8...v0.1.9) (2026-12-01)
 
 
