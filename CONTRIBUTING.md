@@ -24,11 +24,8 @@ Use the fake transport for domain tests and the fake HTTPS Tenable for critical 
 Follow the canonical test-quality rules in [AGENTS.md](AGENTS.md#testing).
 Never require a live tenant, customer data, or a real credential for a test.
 T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
-Run only tests affected by the change plus a small fixed baseline.
-`corepack pnpm test` always builds and typechecks, then `scripts/test-changes.ts` selects tests related to files changed since the merge base with `origin/main`, including tracked working-tree changes and untracked files.
-The fixed baseline always includes `test/packaged-cli.test.ts`; `scripts/test-changes.ts` defines any additional safety baselines.
-Package, lockfile, TypeScript/Vitest configuration, test support, scripts, pinned specifications and `.no-mistakes.yaml` changes run the full suite.
-The selector prints its mode and fails if it cannot compute the merge base or find the required CLI baseline.
+`corepack pnpm test` always builds, typechecks, and runs the full Vitest suite in an isolated environment with the process-tree network guard.
+`corepack pnpm run test:selective` runs the full suite plus `spec:check` and `docs:check`; there is no hand-kept selective test map.
 No hosted pull-request test CI is configured; `.no-mistakes.yaml` declares `no_ci: true`.
 Hosted publication checks are described under [releases](#releases).
 Run the [development commands](#development-and-testing) before review.
@@ -61,12 +58,13 @@ corepack pnpm run build
 node scripts/isolated.ts node bin/tenable-axi.js --help
 node scripts/isolated.ts node bin/tenable-axi.js --version
 corepack pnpm test
+corepack pnpm run test:selective
 corepack pnpm run lint
 corepack pnpm run spec:check
 corepack pnpm run docs:check
 ```
 
-See [verification](#verification) for offline isolation and test selection.
+See [verification](#verification) for offline isolation and full-suite verification.
 The [capability map](docs/design.md#capability-map) defines planned v1 scope; the generated [inventory](inventory/capabilities.json) records every pinned operation's classification and does not enable execution.
 After catalogue changes, rebuild and run `corepack pnpm run docs:generate` to regenerate the command reference and skill.
 Tests and manual CLI checks use temporary HOME/XDG directories and synthetic fixtures, with no live tenant or real credentials.

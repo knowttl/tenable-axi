@@ -356,7 +356,7 @@ The journal is an audit aid, not tamper-proof or a server-side exactly-once guar
 
 Add an endpoint by updating evidence/effect, binding a named command, writing its projection/decoder, and testing outcomes through its real public interface.
 T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
-See [contribution verification](../CONTRIBUTING.md#verification) for affected-test selection, the fixed baseline and shared-input full-suite triggers.
+See [contribution verification](../CONTRIBUTING.md#verification) for offline isolation and full-suite verification.
 Require practical observable behavior through the CLI and transport against the fake Tenable upstream.
 Follow the canonical test-quality rules in [AGENTS.md](../AGENTS.md#testing).
 Use our own fake transport and synthetic fixtures for populated, empty, denied, malformed, beta-extra-field, and partial cases.
