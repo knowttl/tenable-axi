@@ -27,7 +27,9 @@ const lines = (text: string): string[] => (text.endsWith("\n") ? text.slice(0, -
 const pastedNonNegotiableCount = (text: string): number =>
   lines(text).filter((line) => nonNegotiables.some((phrase) => line.includes(phrase))).length;
 const hasCanonicalMarker = (text: string): boolean => lines(text).some((line) => line.includes(canonicalMarker));
-const exceedsBudget = (text: string): boolean => lines(text).length >= 25 || Buffer.byteLength(text, "utf8") > 4096;
+const pastedRuleSentenceCount = (text: string): number => testQualityRules.filter((rule) => text.includes(rule)).length;
+const containsForbiddenTestsFirst = (text: string): boolean => text.includes("Tests are never required first");
+const exceedsBudget = (text: string): boolean => lines(text).length >= 25 || Buffer.byteLength(text, "utf8") >= 4096;
 
 const findAgentsFiles = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
