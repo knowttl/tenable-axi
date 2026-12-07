@@ -68,6 +68,31 @@ describe("AGENTS.md rules home", () => {
     expect(containsForbiddenTestsFirst("Each test names one behaviour.\n")).toBe(false);
   });
 
+  it("rejects the forbidden tests-first line in lowercase and mixed case", () => {
+    expect(containsForbiddenTestsFirst("tests are never required first\n")).toBe(true);
+    expect(containsForbiddenTestsFirst("TESTS ARE NEVER REQUIRED FIRST\n")).toBe(true);
+  });
+
+  it("names every violated guard when a seeded conflict is checked", () => {
+    const seeded = [
+      "Audit before editing.",
+      "Enforce the constraint ladder.",
+      testQualityRules[0],
+      testQualityRules[1],
+      "<!-- BEGIN canonical test-quality rules -->",
+      "tests are never required first",
+      "x".repeat(4096),
+    ].join("\n");
+    expect(agentsViolations(seeded)).toEqual([
+      "budget",
+      "pasted Non-negotiables",
+      "pasted test-quality rules",
+      "canonical marker",
+      "tests-first line",
+    ]);
+    expect(agentsViolations("**Test quality.** See docs/testing.md.\n")).toEqual([]);
+  });
+
   it("rejects a file of 25 lines or more", () => {
     expect(exceedsBudget(`${"a\n".repeat(25)}`)).toBe(true);
   });
@@ -110,6 +135,10 @@ describe("AGENTS.md rules home", () => {
 
   it("keeps the root AGENTS.md free of the forbidden line Tests are never required first", () => {
     expect(containsForbiddenTestsFirst(read("AGENTS.md"))).toBe(false);
+  });
+
+  it("reports no violated guard for the root AGENTS.md", () => {
+    expect(agentsViolations(read("AGENTS.md"))).toEqual([]);
   });
 
   it("keeps the root AGENTS.md under 25 lines and 4096 bytes", () => {
