@@ -22,17 +22,13 @@ const testQualityRules = [
   "Every assertion must be able to fail when the behaviour breaks",
 ];
 const canonicalMarker = "BEGIN canonical test-quality rules";
-const pointerLines = [
-  "Read the canonical test-quality rules in the verification skill.",
-  "**Test quality.** See docs/testing.md.",
-  "Follow the bstack Non-negotiables in /bstack-mode.",
-];
 const maxBytes = 4096;
 const maxLines = 25;
 
 const countLines = (text: string): number => (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n").length;
 const byteLength = (text: string): number => Buffer.byteLength(text, "utf8");
 const withinBudget = (text: string): boolean => byteLength(text) < maxBytes && countLines(text) < maxLines;
+const containsTestsFirst = (text: string): boolean => text.toLowerCase().includes("tests are never required first");
 const countContained = (text: string, phrases: string[]): number => phrases.filter((phrase) => text.includes(phrase)).length;
 const pastedBstackText = (text: string): boolean =>
   countContained(text, nonNegotiableTitles) >= 2 || countContained(text, testQualityRules) >= 2 || text.includes(canonicalMarker);
@@ -67,38 +63,49 @@ describe("AGENTS.md budget", () => {
     expect(withinBudget(`${"a\n".repeat(21)}${"\n".repeat(4)}`)).toBe(false);
   });
 
-  it("keeps the root AGENTS.md under 4096 bytes", () => {
-    expect(byteLength(rootAgents())).toBeLessThan(maxBytes);
-  });
-
-  it("keeps the root AGENTS.md under 25 lines", () => {
-    expect(countLines(rootAgents())).toBeLessThan(maxLines);
+  it("keeps the root AGENTS.md within the byte and line budget", () => {
+    expect(withinBudget(rootAgents())).toBe(true);
   });
 });
 
 describe("pasted bstack text", () => {
   it("fails pasted test-quality rules that carry no HTML comment", () => {
-    expect(pastedBstackText(`${testQualityRules[0]}\n${testQualityRules[1]}\n`)).toBe(true);
+    expect(pastedBstackText("Write and review every test against these rules.\nTrust upstream invariants: do not test states that types, schemas or database constraints already rule out.\n")).toBe(true);
   });
 
-  it("fails two pasted Non-negotiable lines", () => {
-    expect(pastedBstackText(`1. **${nonNegotiableTitles[0]}** Restate.\n2. **${nonNegotiableTitles[1]}** Stop.\n`)).toBe(true);
+  it.each([
+    ["Assert outcomes from an agreed source", "Mock only true external boundaries"],
+    ["Test through the public interface: no private helpers", "Every assertion must be able to fail when the behaviour breaks"],
+  ])("fails the pasted test-quality sentences %s and %s", (first, second) => {
+    expect(pastedBstackText(`${first}\n${second}\n`)).toBe(true);
+  });
+
+  it.each([
+    ["Audit before editing.", "Enforce the constraint ladder."],
+    ["Prove checks before trusting them.", "Verify real behaviour."],
+    ["Match ceremony to stakes.", "Derive the design from observable contracts."],
+  ])("fails the pasted Non-negotiable lines %s and %s", (first, second) => {
+    expect(pastedBstackText(`1. **${first}** Text.\n2. **${second}** Text.\n`)).toBe(true);
   });
 
   it("fails the BEGIN canonical test-quality rules marker", () => {
-    expect(pastedBstackText(`<!-- ${canonicalMarker} -->\n`)).toBe(true);
+    expect(pastedBstackText("<!-- BEGIN canonical test-quality rules -->\n")).toBe(true);
   });
 
   it("passes one Non-negotiable title and one test-quality sentence", () => {
-    expect(pastedBstackText(`${nonNegotiableTitles[0]}\n${testQualityRules[0]}\n`)).toBe(false);
+    expect(pastedBstackText("Audit before editing.\nWrite and review every test against these rules.\n")).toBe(false);
   });
 
-  it.each(pointerLines)("passes the pointer line %s", (line) => {
+  it.each([
+    "Read the canonical test-quality rules in the verification skill.",
+    "**Test quality.** See docs/testing.md.",
+    "Follow the bstack Non-negotiables in /bstack-mode.",
+  ])("passes the pointer line %s", (line) => {
     expect(pastedBstackText(`${line}\n`)).toBe(false);
   });
 
   it("passes the three pointer lines together", () => {
-    expect(pastedBstackText(`${pointerLines.join("\n")}\n`)).toBe(false);
+    expect(pastedBstackText("Read the canonical test-quality rules in the verification skill.\n**Test quality.** See docs/testing.md.\nFollow the bstack Non-negotiables in /bstack-mode.\n")).toBe(false);
   });
 
   it("keeps every AGENTS.md in the repo free of pasted bstack text", () => {
