@@ -28,8 +28,17 @@ const pastedNonNegotiableCount = (text: string): number =>
   lines(text).filter((line) => nonNegotiables.some((phrase) => line.includes(phrase))).length;
 const hasCanonicalMarker = (text: string): boolean => lines(text).some((line) => line.includes(canonicalMarker));
 const pastedRuleSentenceCount = (text: string): number => testQualityRules.filter((rule) => text.includes(rule)).length;
-const containsForbiddenTestsFirst = (text: string): boolean => text.includes("Tests are never required first");
+const containsForbiddenTestsFirst = (text: string): boolean => text.toLowerCase().includes("tests are never required first");
 const exceedsBudget = (text: string): boolean => lines(text).length >= 25 || Buffer.byteLength(text, "utf8") >= 4096;
+
+const agentsViolations = (text: string): string[] =>
+  [
+    exceedsBudget(text) ? "budget" : "",
+    pastedNonNegotiableCount(text) >= 2 ? "pasted Non-negotiables" : "",
+    pastedRuleSentenceCount(text) >= 2 ? "pasted test-quality rules" : "",
+    text.includes(canonicalMarker) ? "canonical marker" : "",
+    containsForbiddenTestsFirst(text) ? "tests-first line" : "",
+  ].filter((name) => name !== "");
 
 const findAgentsFiles = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
