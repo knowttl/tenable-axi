@@ -1,9 +1,10 @@
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import config from "../vitest.config.js";
 
-const testRoot = new URL("../test/", import.meta.url).pathname;
+const testRoot = fileURLToPath(new URL("../test/", import.meta.url));
 const helperDirectories = new Set(["support", "fixtures"]);
 
 const listFiles = (directory: string): string[] =>
