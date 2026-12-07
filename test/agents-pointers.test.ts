@@ -10,7 +10,7 @@ const agentsHeadings = agents
 
 describe("AGENTS.md pointers", () => {
   it("stays under 25 lines", () => {
-    expect(agents.split("\n").length).toBeLessThan(25);
+    expect(agents.replace(/\n$/, "").split("\n").length).toBeLessThan(25);
   });
 
   it("stays under 4096 bytes", () => {
