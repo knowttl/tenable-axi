@@ -47,7 +47,7 @@ describe("AGENTS.md pointers", () => {
   });
 
   it("requires each test in the design recipe to name one behaviour", () => {
-    const recipe = read("docs/design.md").split("## Change recipe and tests")[1].split("\n## ")[0];
+    const recipe = read("docs/design.md").split("## Change recipe and tests")[1]?.split("\n## ")[0] ?? "";
     expect(recipe).toMatch(/names one behaviou?r/);
   });
 });
