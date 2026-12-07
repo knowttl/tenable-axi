@@ -5,6 +5,7 @@ Commands live in `package.json`; see [development and testing](CONTRIBUTING.md#d
 Run `corepack pnpm run test:selective` while iterating and `corepack pnpm test` for the full suite.
 Do not add a hosted test workflow; see [releases](CONTRIBUTING.md#releases) for hosted publication checks.
 For testing rules, use the bstack verification skill and bstack-mode; the project contract is in [change recipe and tests](docs/design.md#change-recipe-and-tests) and [verification](CONTRIBUTING.md#verification).
+Each test names one behaviour and covers boundaries and failures.
 Tests drive the CLI entry point or transport against the fake Tenable upstream and synthetic fixtures, never a live tenant or credential.
 For credentials, the closed transport and write guards, follow [the design](docs/design.md) and [safety](docs/safety.md).
 Inventory evidence never enables executable commands.

@@ -21,7 +21,7 @@ Do not edit generated files or changelogs by hand.
 Automated tests must work offline with synthetic credentials and our own fixtures and fakes.
 Deny external network access and isolate HOME, XDG directories, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and filesystem state.
 Use the fake transport for domain tests and the fake HTTPS Tenable for critical packaged-CLI journeys.
-Follow the canonical test-quality rules in [AGENTS.md](AGENTS.md#testing).
+Follow the bstack verification skill for test-quality rules, and the [change recipe and tests](docs/design.md#change-recipe-and-tests) for this project's contract.
 Never require a live tenant, customer data, or a real credential for a test.
 T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
 `corepack pnpm test` always builds, typechecks, and runs the full Vitest suite in an isolated environment with the process-tree network guard.
