@@ -13,6 +13,14 @@ const nonNegotiables = [
   "Match ceremony to stakes.",
   "Derive the design from observable contracts.",
 ];
+const testQualityRules = [
+  "Write and review every test against these rules.",
+  "Trust upstream invariants: do not test states that types, schemas or database constraints already rule out.",
+  "Assert outcomes from an agreed source",
+  "Mock only true external boundaries",
+  "Test through the public interface: no private helpers",
+  "Every assertion must be able to fail when the behaviour breaks",
+];
 const canonicalMarker = "BEGIN canonical test-quality rules";
 
 const lines = (text: string): string[] => (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
@@ -38,6 +46,26 @@ describe("AGENTS.md rules home", () => {
     expect(hasCanonicalMarker("intro\n<!-- BEGIN canonical test-quality rules -->\n")).toBe(true);
   });
 
+  it("rejects a file of exactly 4096 bytes and accepts one of 4095 bytes", () => {
+    expect(exceedsBudget("a".repeat(4096))).toBe(true);
+    expect(exceedsBudget("a".repeat(4095))).toBe(false);
+  });
+
+  it("rejects a file padded with trailing blank lines to 25 lines", () => {
+    expect(exceedsBudget(`${"a\n".repeat(21)}${"\n".repeat(4)}`)).toBe(true);
+    expect(exceedsBudget(`${"a\n".repeat(21)}${"\n".repeat(3)}`)).toBe(false);
+  });
+
+  it("rejects pasted test-quality rules that carry no HTML comment marker", () => {
+    expect(pastedRuleSentenceCount(`${testQualityRules[0]}\n${testQualityRules[1]}\n`)).toBe(2);
+    expect(pastedRuleSentenceCount(`${testQualityRules[0]}\n`)).toBe(1);
+  });
+
+  it("rejects a file containing the forbidden line Tests are never required first", () => {
+    expect(containsForbiddenTestsFirst("Tests are never required first.\n")).toBe(true);
+    expect(containsForbiddenTestsFirst("Each test names one behaviour.\n")).toBe(false);
+  });
+
   it("rejects a file of 25 lines or more", () => {
     expect(exceedsBudget(`${"a\n".repeat(25)}`)).toBe(true);
   });
@@ -58,6 +86,8 @@ describe("AGENTS.md rules home", () => {
     expect(pastedNonNegotiableCount(`${line}\n`)).toBe(0);
     expect(hasCanonicalMarker(`${line}\n`)).toBe(false);
     expect(exceedsBudget(`${line}\n`)).toBe(false);
+    expect(pastedRuleSentenceCount(`${line}\n`)).toBe(0);
+    expect(containsForbiddenTestsFirst(`${line}\n`)).toBe(false);
   });
 
   it("keeps every AGENTS.md in the repo free of two or more pasted Non-negotiables lines and the canonical marker", () => {
@@ -68,6 +98,16 @@ describe("AGENTS.md rules home", () => {
       expect(pastedNonNegotiableCount(text), relative(repoRoot, file)).toBeLessThan(2);
       expect(hasCanonicalMarker(text), relative(repoRoot, file)).toBe(false);
     }
+  });
+
+  it("keeps every AGENTS.md in the repo free of two or more pasted test-quality rule sentences", () => {
+    for (const file of findAgentsFiles(repoRoot)) {
+      expect(pastedRuleSentenceCount(readFileSync(file, "utf8")), relative(repoRoot, file)).toBeLessThan(2);
+    }
+  });
+
+  it("keeps the root AGENTS.md free of the forbidden line Tests are never required first", () => {
+    expect(containsForbiddenTestsFirst(read("AGENTS.md"))).toBe(false);
   });
 
   it("keeps the root AGENTS.md under 25 lines and 4096 bytes", () => {
