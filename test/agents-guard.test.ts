@@ -133,6 +133,22 @@ describe("forbidden lines", () => {
     expect(rootAgents()).not.toContain("Tests are never required first");
   });
 
+  it("fails a lowercase tests-first line", () => {
+    expect(containsTestsFirst("tests are never required first\n")).toBe(true);
+  });
+
+  it("fails an uppercase tests-first line", () => {
+    expect(containsTestsFirst("TESTS ARE NEVER REQUIRED FIRST\n")).toBe(true);
+  });
+
+  it("passes text without the tests-first line", () => {
+    expect(containsTestsFirst("Each test names one behaviour.\n")).toBe(false);
+  });
+
+  it("keeps AGENTS.md free of the tests-first line in any casing", () => {
+    expect(containsTestsFirst(rootAgents())).toBe(false);
+  });
+
   it("keeps .no-mistakes.yaml free of the line Never ask for a test to be written first", () => {
     expect(read(".no-mistakes.yaml")).not.toContain("Never ask for a test to be written first");
   });
