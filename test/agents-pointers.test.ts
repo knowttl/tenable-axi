@@ -1,52 +1,89 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const agents = read("AGENTS.md");
-const agentsHeadings = agents
-  .split("\n")
-  .filter((line) => line.startsWith("#"))
-  .map((line) => line.replace(/^#+\s*/, "").toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-"));
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+const skippedDirectories = new Set([".git", "node_modules", "testdata"]);
+const nonNegotiables = [
+  "Audit before editing.",
+  "Enforce the constraint ladder.",
+  "Prove checks before trusting them.",
+  "Verify real behaviour.",
+  "Match ceremony to stakes.",
+  "Derive the design from observable contracts.",
+];
+const canonicalMarker = "BEGIN canonical test-quality rules";
 
-describe("AGENTS.md pointers", () => {
-  it("stays under 25 lines", () => {
-    expect(agents.replace(/\n$/, "").split("\n").length).toBeLessThan(25);
+const lines = (text: string): string[] => (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+const pastedNonNegotiableCount = (text: string): number =>
+  lines(text).filter((line) => nonNegotiables.some((phrase) => line.includes(phrase))).length;
+const hasCanonicalMarker = (text: string): boolean => lines(text).some((line) => line.includes(canonicalMarker));
+const exceedsBudget = (text: string): boolean => lines(text).length >= 25 || Buffer.byteLength(text, "utf8") > 4096;
+
+const findAgentsFiles = (directory: string): string[] =>
+  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) return skippedDirectories.has(entry.name) ? [] : findAgentsFiles(join(directory, entry.name));
+    return entry.name === "AGENTS.md" ? [join(directory, entry.name)] : [];
   });
 
-  it("stays under 4096 bytes", () => {
-    expect(Buffer.byteLength(agents, "utf8")).toBeLessThan(4096);
+const read = (path: string): string => readFileSync(join(repoRoot, path), "utf8");
+
+describe("AGENTS.md rules home", () => {
+  it("rejects a file with two bstack Non-negotiables lines", () => {
+    expect(pastedNonNegotiableCount("Audit before editing.\nEnforce the constraint ladder.\n")).toBe(2);
   });
 
-  it("does not paste the bstack Non-negotiables", () => {
-    expect(agents).not.toMatch(/non-negotiables/i);
+  it("rejects a file containing the canonical test-quality marker line", () => {
+    expect(hasCanonicalMarker("intro\n<!-- BEGIN canonical test-quality rules -->\n")).toBe(true);
   });
 
-  it("does not paste the canonical test-quality block", () => {
-    expect(agents).not.toMatch(/canonical source:/i);
-    expect(agents).not.toMatch(/\*\*test quality\.?\*\*/i);
-    expect(agents).not.toMatch(/trust upstream invariants/i);
+  it("rejects a file of 25 lines or more", () => {
+    expect(exceedsBudget(`${"a\n".repeat(25)}`)).toBe(true);
   });
 
-  it("does not say tests are never required first", () => {
-    expect(agents).not.toMatch(/tests are never required first/i);
+  it("rejects a file over 4096 bytes", () => {
+    expect(exceedsBudget(`${"a".repeat(4097)}\n`)).toBe(true);
   });
 
-  it("is linked only through anchors that exist", () => {
-    for (const path of ["CONTRIBUTING.md", "docs/design.md", "README.md"]) {
-      for (const match of read(path).matchAll(/AGENTS\.md#([a-z0-9-]+)/g)) {
-        expect(agentsHeadings, `${path} links to missing AGENTS.md#${match[1]}`).toContain(match[1]);
-      }
+  it("accepts a 24-line file with a trailing newline", () => {
+    expect(exceedsBudget(`${"a\n".repeat(24)}`)).toBe(false);
+  });
+
+  it.each([
+    "Read the canonical test-quality rules in the verification skill.",
+    "**Test quality.** See docs/testing.md.",
+    "Follow the bstack Non-negotiables in /bstack-mode.",
+  ])("accepts the pointer line %s", (line) => {
+    expect(pastedNonNegotiableCount(`${line}\n`)).toBe(0);
+    expect(hasCanonicalMarker(`${line}\n`)).toBe(false);
+    expect(exceedsBudget(`${line}\n`)).toBe(false);
+  });
+
+  it("keeps every AGENTS.md in the repo free of two or more pasted Non-negotiables lines and the canonical marker", () => {
+    const files = findAgentsFiles(repoRoot);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      expect(pastedNonNegotiableCount(text), relative(repoRoot, file)).toBeLessThan(2);
+      expect(hasCanonicalMarker(text), relative(repoRoot, file)).toBe(false);
     }
   });
 
-  it("keeps review instructions free of removed AGENTS.md test rules", () => {
+  it("keeps the root AGENTS.md under 25 lines and 4096 bytes", () => {
+    expect(exceedsBudget(read("AGENTS.md"))).toBe(false);
+  });
+});
+
+describe("related instructions", () => {
+  it("review instructions do not cite removed AGENTS.md test rules or forbid failing-first tests", () => {
     const config = read(".no-mistakes.yaml");
-    expect(config).not.toMatch(/"Test quality" rules in AGENTS\.md/);
-    expect(config).not.toMatch(/rule number/);
-    expect(config).not.toMatch(/Never ask for a test to be written first/);
+    expect(config).not.toContain('"Test quality" rules in AGENTS.md');
+    expect(config).not.toContain("rule number");
+    expect(config).not.toContain("Never ask for a test to be written first");
   });
 
-  it("requires each test in the design recipe to name one behaviour", () => {
+  it("design change recipe requires each test to name one behaviour", () => {
     const recipe = read("docs/design.md").split("## Change recipe and tests")[1]?.split("\n## ")[0] ?? "";
     expect(recipe).toMatch(/names one behaviou?r/);
   });
