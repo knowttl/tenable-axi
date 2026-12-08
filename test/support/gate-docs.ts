@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-const gateName = /(?<![.\w/-])no-mistakes(?![\w-])/i;
+const gateName = /(?<![\w/-])no-mistakes(?![\w-])/i;
 const gateConfig = ".no-mistakes.yaml";
 
 const listMarkdown = (dir: string): string[] => {

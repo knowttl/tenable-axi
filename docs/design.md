@@ -355,7 +355,7 @@ The journal is an audit aid, not tamper-proof or a server-side exactly-once guar
 ## Change recipe and tests
 
 Add an endpoint by updating evidence/effect, binding a named command, writing its projection/decoder, and testing outcomes through its real public interface.
-T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
+T1 configures the review gate commands following vectra-axi's separated prepare/test/lint command pattern.
 See [contribution verification](../CONTRIBUTING.md#verification) for offline isolation and full-suite verification.
 Require practical observable behavior through the CLI and transport against the fake Tenable upstream.
 Follow the canonical test-quality rules in [AGENTS.md](../AGENTS.md#testing).
@@ -382,7 +382,7 @@ The order below is the delivery order even when dependencies allow independent p
 
 | Slice | Dependencies | Scope | Verify |
 |---|---|---|---|
-| T1 | Design | Scaffold; `.no-mistakes.yaml` with vectra-axi's separated prepare/test/lint commands; pinned specs/hashes; generated types; complete inventory; catalogue skeleton; version fast path. | Offline build/lint, affected tests plus a small fixed baseline, `spec:check`, 360 classifications, version output/startup-floor test. |
+| T1 | Design | Scaffold; review gate commands with vectra-axi's separated prepare/test/lint commands; pinned specs/hashes; generated types; complete inventory; catalogue skeleton; version fast path. | Offline build/lint, affected tests plus a small fixed baseline, `spec:check`, 360 classifications, version output/startup-floor test. |
 | T2 | T1 | Profiles, SecretRefs, private files, redaction, credential schema, local auth/profile/config commands. | Both platform branches, precedence, partial env, sentinels, no network. |
 | T3 | T1 | Closed transport, origin/header policy, bounded retry/errors, network guard, fake transport/HTTPS Tenable. | Every error family, redirects, continuations, retry/deadline bounds. |
 | T4 | T2, T3 | Write coordinator, immutable scope, preview, confirmation, durable journal, unknown outcome. | Default/forced read-only, allowlist, no-op, journal failures, send once. |

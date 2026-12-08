@@ -37,10 +37,10 @@ test("guard flags a historical sentence that still uses the gate name as a word"
   });
 });
 
-test("guard passes refusal wording for the dot directory and hyphenated names", () => {
+test("guard passes hyphenated names and path segments", () => {
   withRepo(
     {
-      "AGENTS.md": "The gate refuses .no-mistakes and worktree folders as targets.\nThe gate ignores no-mistakes-worktree folders.\n",
+      "AGENTS.md": "The gate ignores no-mistakes-worktree folders.\n",
       "README.md": "Path docs/no-mistakes is not a word hit.\n",
     },
     (root) => {
