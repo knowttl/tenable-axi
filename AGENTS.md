@@ -2,7 +2,7 @@
 
 Use Node.js 24 or later for development and pnpm through Corepack.
 The authoritative commands are in `package.json`: `corepack pnpm run build`, `corepack pnpm run lint`, `corepack pnpm test`, `corepack pnpm run test:selective`, and `corepack pnpm run spec:check`.
-`.no-mistakes.yaml` separates preparation, testing and linting; see [releases](CONTRIBUTING.md#releases) for hosted publication checks.
+The maintainer's merge gate runs `corepack pnpm run test:selective` and an independent review; see [releases](CONTRIBUTING.md#releases) for hosted publication checks.
 Do not add a hosted test workflow.
 
 ## Testing
@@ -27,7 +27,7 @@ Tests are never required first; a change is verified end to end against the beha
 Exempt: validation-boundary tests, contract tests against an agreed schema or recording, and regression tests that cite the bug they reproduce.
 <!-- END canonical test-quality rules -->
 
-Validation runs the full suite via `corepack pnpm run test:selective`, per `.no-mistakes.yaml`.
+Validation runs the full suite via `corepack pnpm run test:selective`.
 See [Change recipe and tests](docs/design.md#change-recipe-and-tests) for the contract.
 
 ## Boundaries

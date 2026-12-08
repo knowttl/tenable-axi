@@ -23,10 +23,9 @@ Deny external network access and isolate HOME, XDG directories, `CLAUDE_CONFIG_D
 Use the fake transport for domain tests and the fake HTTPS Tenable for critical packaged-CLI journeys.
 Follow the canonical test-quality rules in [AGENTS.md](AGENTS.md#testing).
 Never require a live tenant, customer data, or a real credential for a test.
-T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
 `corepack pnpm test` always builds, typechecks, and runs the full Vitest suite in an isolated environment with the process-tree network guard.
 `corepack pnpm run test:selective` runs the full suite plus `spec:check` and `docs:check`; there is no hand-kept selective test map.
-No hosted pull-request test CI is configured; `.no-mistakes.yaml` declares `no_ci: true`.
+No hosted pull-request test CI is configured; the maintainer's merge gate runs `corepack pnpm run test:selective` and an independent review.
 Hosted publication checks are described under [releases](#releases).
 Run the [development commands](#development-and-testing) before review.
 After catalogue changes, follow the [documentation generation commands](#development-and-testing).
