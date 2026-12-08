@@ -1,30 +1,24 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 
-const gatePhrases = [
-  "`.no-mistakes.yaml` separates",
-  "`.no-mistakes.yaml` declares",
-  "per `.no-mistakes.yaml`",
-  "no-mistakes gate",
-  "no-mistakes pipeline",
-  "validated by no-mistakes",
-  "validated through no-mistakes",
-];
+const gateName = /(?<![.\w/-])no-mistakes(?![\w-])/i;
+const gateConfig = ".no-mistakes.yaml";
 
-const gatePatterns = [/no-mistakes\b[^.]*\b(gate|pipeline)\b/i, /\b(gate|pipeline)\b[^.]*\bno-mistakes/i];
-
-const listMarkdown = (path: string): string[] => {
-  if (statSync(path).isFile()) return [path];
-  return readdirSync(path).flatMap((entry) => listMarkdown(join(path, entry)));
+const listMarkdown = (dir: string): string[] => {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return path === join(dir, "design") && dir.endsWith("docs") ? [] : listMarkdown(path);
+    return entry.name.endsWith(".md") && !/CHANGELOG/i.test(entry.name) ? [path] : [];
+  });
 };
 
 export const findGateLines = (root: string): string[] => {
-  const files = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", ...listMarkdown(join(root, "docs"))]
-    .map((name) => (name.startsWith(root) ? name : join(root, name)))
-    .filter((name) => !/CHANGELOG/i.test(name));
-  return files.flatMap((file) =>
+  const rootFiles = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"].map((name) => join(root, name)).filter(existsSync);
+  const hits = [...rootFiles, ...listMarkdown(join(root, "docs"))].flatMap((file) =>
     readFileSync(file, "utf8")
       .split("\n")
-      .flatMap((line, index) => (gatePhrases.some((phrase) => line.toLowerCase().includes(phrase)) || gatePatterns.some((pattern) => pattern.test(line)) ? [`${file}:${index + 1}: ${line}`] : [])),
+      .flatMap((line, index) => (gateName.test(line) ? [`${relative(root, file)}:${index + 1}: ${line}`] : [])),
   );
+  return existsSync(join(root, gateConfig)) ? [...hits, `${gateConfig}: file must not exist`] : hits;
 };
