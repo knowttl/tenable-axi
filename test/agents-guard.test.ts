@@ -29,7 +29,10 @@ const maxLines = 25;
 const countLines = (text: string): number => (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n").length;
 const byteLength = (text: string): number => Buffer.byteLength(text, "utf8");
 const withinBudget = (text: string): boolean => byteLength(text) < maxBytes && countLines(text) < maxLines;
-const fileWithinBudget = (path: string): boolean => withinBudget(readFileSync(path, "utf8"));
+const fileWithinBudget = (path: string): boolean => {
+  const raw = readFileSync(path);
+  return raw.length < maxBytes && countLines(raw.toString("utf8")) < maxLines;
+};
 const containsTestsFirst = (text: string): boolean => text.toLowerCase().includes("tests are never required first");
 const countContained = (text: string, phrases: string[]): number => phrases.filter((phrase) => text.includes(phrase)).length;
 const pastedBstackText = (text: string): boolean =>
