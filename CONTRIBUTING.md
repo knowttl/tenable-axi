@@ -24,7 +24,7 @@ Use the fake transport for domain tests and the fake HTTPS Tenable for critical 
 Follow the canonical test-quality rules in [AGENTS.md](AGENTS.md#testing).
 Never require a live tenant, customer data, or a real credential for a test.
 `corepack pnpm test` always builds, typechecks, and runs the full Vitest suite in an isolated environment with the process-tree network guard.
-`corepack pnpm run test:selective` runs the full suite plus `spec:check` and `docs:check`; there is no hand-kept selective test map.
+`corepack pnpm run test:selective` first installs the frozen lockfile in isolation with `deps:install`, then runs the full suite plus `spec:check` and `docs:check`; there is no hand-kept selective test map.
 No hosted pull-request test CI is configured; the maintainer's merge gate runs `corepack pnpm run test:selective` and an independent review.
 Hosted publication checks are described under [releases](#releases).
 Run the [development commands](#development-and-testing) before review.
@@ -52,7 +52,7 @@ Do not add agent co-author trailers automatically.
 ## Development and testing
 
 ```sh
-corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
+corepack pnpm run deps:install
 corepack pnpm run build
 node scripts/isolated.ts node bin/tenable-axi.js --help
 node scripts/isolated.ts node bin/tenable-axi.js --version

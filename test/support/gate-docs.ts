@@ -11,6 +11,8 @@ const gatePhrases = [
   "validated through no-mistakes",
 ];
 
+const gatePatterns = [/no-mistakes\b[^.]*\b(gate|pipeline)\b/i, /\b(gate|pipeline)\b[^.]*\bno-mistakes/i];
+
 const listMarkdown = (path: string): string[] => {
   if (statSync(path).isFile()) return [path];
   return readdirSync(path).flatMap((entry) => listMarkdown(join(path, entry)));
@@ -23,6 +25,6 @@ export const findGateLines = (root: string): string[] => {
   return files.flatMap((file) =>
     readFileSync(file, "utf8")
       .split("\n")
-      .flatMap((line, index) => (gatePhrases.some((phrase) => line.toLowerCase().includes(phrase)) ? [`${file}:${index + 1}: ${line}`] : [])),
+      .flatMap((line, index) => (gatePhrases.some((phrase) => line.toLowerCase().includes(phrase)) || gatePatterns.some((pattern) => pattern.test(line)) ? [`${file}:${index + 1}: ${line}`] : [])),
   );
 };
