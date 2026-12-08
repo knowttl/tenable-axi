@@ -4,21 +4,68 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { findGateLines } from "./support/gate-docs.js";
 
-test("instruction files and docs do not describe no-mistakes as the current gate", () => {
-  expect(findGateLines(".")).toEqual([]);
-});
-
-test("guard flags a direct statement that no-mistakes is the current merge gate", () => {
+const withRepo = (files: Record<string, string>, run: (root: string) => void): void => {
   const root = mkdtempSync(join(tmpdir(), "tenable-axi-gate-"));
   try {
     mkdirSync(join(root, "docs"));
-    for (const name of ["AGENTS.md", "CLAUDE.md", "README.md"]) writeFileSync(join(root, name), "clean\n");
-    writeFileSync(join(root, "CONTRIBUTING.md"), "Pull requests pass through the merge gate, which is no-mistakes today.\nno-mistakes is the required merge gate.\n");
-    writeFileSync(join(root, "docs/CHANGELOG.md"), "no-mistakes is the required merge gate.\n");
-    const found = findGateLines(root);
-    expect(found).toHaveLength(2);
-    expect(found.every((line) => line.includes("CONTRIBUTING.md"))).toBe(true);
+    const all = { "AGENTS.md": "clean\n", "CLAUDE.md": "clean\n", "CONTRIBUTING.md": "clean\n", "README.md": "clean\n", ...files };
+    for (const [name, text] of Object.entries(all)) {
+      mkdirSync(join(root, name, ".."), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    run(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+};
+
+test("repo instruction files and docs never name the retired gate", () => {
+  expect(findGateLines(".")).toEqual([]);
+});
+
+test("guard lists file:line for a gate name inside a markdown link", () => {
+  withRepo({ "CONTRIBUTING.md": "ok\nSee [No-Mistakes](https://example.com/a.b) for the merge gate.\n" }, (root) => {
+    const found = findGateLines(root);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("CONTRIBUTING.md:2");
+  });
+});
+
+test("guard flags a historical sentence that still uses the gate name as a word", () => {
+  withRepo({ "docs/notes.md": "Before 2026 the gate was no-mistakes.\n" }, (root) => {
+    expect(findGateLines(root)).toHaveLength(1);
+  });
+});
+
+test("guard passes refusal wording for the dot directory and hyphenated names", () => {
+  withRepo(
+    {
+      "AGENTS.md": "The gate refuses .no-mistakes and worktree folders as targets.\nThe gate ignores no-mistakes-worktree folders.\n",
+      "README.md": "Path docs/no-mistakes is not a word hit.\n",
+    },
+    (root) => {
+      expect(findGateLines(root)).toEqual([]);
+    },
+  );
+});
+
+test("guard skips docs/design and changelog files", () => {
+  withRepo(
+    {
+      "docs/design/history.md": "no-mistakes was the gate.\n",
+      "docs/CHANGELOG.md": "no-mistakes was the gate.\n",
+      "CONTRIBUTING.md": "clean\n",
+    },
+    (root) => {
+      expect(findGateLines(root)).toEqual([]);
+    },
+  );
+});
+
+test("guard fails when the gate config file exists at the repo root", () => {
+  withRepo({ ".no-mistakes.yaml": "x: 1\n" }, (root) => {
+    const found = findGateLines(root);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(".no-mistakes.yaml");
+  });
 });
