@@ -69,3 +69,21 @@ test("guard fails when the gate config file exists at the repo root", () => {
     expect(found[0]).toContain(".no-mistakes.yaml");
   });
 });
+
+test("guard scans every markdown extension and guides whose names contain changelog", () => {
+  withRepo(
+    {
+      "docs/guide.MD": "no-mistakes gate\n",
+      "docs/notes.markdown": "no-mistakes gate\n",
+      "docs/changelog-policy.md": "no-mistakes gate\n",
+      "docs/CHANGELOG.md": "no-mistakes gate\n",
+    },
+    (root) => {
+      const found = findGateLines(root).join("\n");
+      expect(found).toContain("guide.MD:1");
+      expect(found).toContain("notes.markdown:1");
+      expect(found).toContain("changelog-policy.md:1");
+      expect(found).not.toContain("CHANGELOG.md");
+    },
+  );
+});
