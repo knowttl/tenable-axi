@@ -62,6 +62,14 @@ test("guard skips docs/design and changelog files", () => {
   );
 });
 
+test("guard flags the gate config filename named in docs", () => {
+  withRepo({ "docs/design.md": "T1 configures `.no-mistakes.yaml` for the gate.\n" }, (root) => {
+    const found = findGateLines(root);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("docs/design.md:1");
+  });
+});
+
 test("guard fails when the gate config file exists at the repo root", () => {
   withRepo({ ".no-mistakes.yaml": "x: 1\n" }, (root) => {
     const found = findGateLines(root);
