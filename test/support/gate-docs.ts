@@ -9,7 +9,7 @@ const listMarkdown = (dir: string): string[] => {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return path === join(dir, "design") && dir.endsWith("docs") ? [] : listMarkdown(path);
-    return entry.name.endsWith(".md") && !/CHANGELOG/i.test(entry.name) ? [path] : [];
+    return /\.(md|markdown)$/i.test(entry.name) && !/^CHANGELOG(\.[^.]+)?$/i.test(entry.name) ? [path] : [];
   });
 };
 
