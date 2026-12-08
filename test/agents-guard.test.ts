@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -28,6 +29,7 @@ const maxLines = 25;
 const countLines = (text: string): number => (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n").length;
 const byteLength = (text: string): number => Buffer.byteLength(text, "utf8");
 const withinBudget = (text: string): boolean => byteLength(text) < maxBytes && countLines(text) < maxLines;
+const fileWithinBudget = (path: string): boolean => withinBudget(readFileSync(path, "utf8"));
 const containsTestsFirst = (text: string): boolean => text.toLowerCase().includes("tests are never required first");
 const countContained = (text: string, phrases: string[]): number => phrases.filter((phrase) => text.includes(phrase)).length;
 const pastedBstackText = (text: string): boolean =>
@@ -64,7 +66,17 @@ describe("AGENTS.md budget", () => {
   });
 
   it("keeps the root AGENTS.md within the byte and line budget", () => {
-    expect(withinBudget(rootAgents())).toBe(true);
+    expect(fileWithinBudget(join(repoRoot, "AGENTS.md"))).toBe(true);
+  });
+
+  it("passes a file of 4095 raw bytes that are not valid UTF-8", () => {
+    const directory = mkdtempSync(join(tmpdir(), "tenable-axi-budget-"));
+    try {
+      writeFileSync(join(directory, "AGENTS.md"), Buffer.alloc(4095, 0xff));
+      expect(fileWithinBudget(join(directory, "AGENTS.md"))).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 
