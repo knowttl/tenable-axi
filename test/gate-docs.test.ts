@@ -1,30 +1,24 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-
-const gatePhrases = [
-  "`.no-mistakes.yaml` separates",
-  "`.no-mistakes.yaml` declares",
-  "per `.no-mistakes.yaml`",
-  "no-mistakes gate",
-  "no-mistakes pipeline",
-  "validated by no-mistakes",
-  "validated through no-mistakes",
-];
-
-const listMarkdown = (path: string): string[] => {
-  if (statSync(path).isFile()) return [path];
-  return readdirSync(path).flatMap((entry) => listMarkdown(join(path, entry)));
-};
+import { findGateLines } from "./support/gate-docs.js";
 
 test("instruction files and docs do not describe no-mistakes as the current gate", () => {
-  const files = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", ...listMarkdown("docs")].filter(
-    (name) => !/CHANGELOG/i.test(name),
-  );
-  const offenders = files.flatMap((file) =>
-    readFileSync(file, "utf8")
-      .split("\n")
-      .flatMap((line, index) => (gatePhrases.some((phrase) => line.toLowerCase().includes(phrase)) ? [`${file}:${index + 1}: ${line}`] : [])),
-  );
-  expect(offenders).toEqual([]);
+  expect(findGateLines(".")).toEqual([]);
+});
+
+test("guard flags a direct statement that no-mistakes is the current merge gate", () => {
+  const root = mkdtempSync(join(tmpdir(), "tenable-axi-gate-"));
+  try {
+    mkdirSync(join(root, "docs"));
+    for (const name of ["AGENTS.md", "CLAUDE.md", "README.md"]) writeFileSync(join(root, name), "clean\n");
+    writeFileSync(join(root, "CONTRIBUTING.md"), "Pull requests pass through the merge gate, which is no-mistakes today.\nno-mistakes is the required merge gate.\n");
+    writeFileSync(join(root, "docs/CHANGELOG.md"), "no-mistakes is the required merge gate.\n");
+    const found = findGateLines(root);
+    expect(found).toHaveLength(2);
+    expect(found.every((line) => line.includes("CONTRIBUTING.md"))).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
