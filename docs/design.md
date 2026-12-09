@@ -358,7 +358,8 @@ Add an endpoint by updating evidence/effect, binding a named command, writing it
 T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
 See [contribution verification](../CONTRIBUTING.md#verification) for offline isolation and full-suite verification.
 Require practical observable behavior through the CLI and transport against the fake Tenable upstream.
-Follow the canonical test-quality rules in [AGENTS.md](../AGENTS.md#testing).
+Follow the bstack verification skill for test-quality rules.
+Each test names one behaviour and covers boundaries and failures.
 Use our own fake transport and synthetic fixtures for populated, empty, denied, malformed, beta-extra-field, and partial cases.
 Install a network-denying guard before imports, including subprocesses, allowing only the explicitly constructed fake HTTPS Tenable.
 Packaged-CLI fixtures inject a test-only transport construction seam to send logical requests to loopback with synthetic keys and a test CA.
