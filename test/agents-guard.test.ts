@@ -27,8 +27,6 @@ const maxBytes = 4096;
 const maxLines = 25;
 
 const countLines = (text: string): number => (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n").length;
-const byteLength = (text: string): number => Buffer.byteLength(text, "utf8");
-const withinBudget = (text: string): boolean => byteLength(text) < maxBytes && countLines(text) < maxLines;
 const fileWithinBudget = (path: string): boolean => {
   const raw = readFileSync(path);
   return raw.length < maxBytes && countLines(raw.toString("utf8")) < maxLines;
@@ -49,23 +47,23 @@ const rootAgents = (): string => read("AGENTS.md");
 
 describe("AGENTS.md budget", () => {
   it("passes a file of 4095 bytes", () => {
-    expect(withinBudget("a".repeat(4095))).toBe(true);
+    expect(bufferWithinBudget(Buffer.from("a".repeat(4095)))).toBe(true);
   });
 
   it("fails a file of 4096 bytes", () => {
-    expect(withinBudget("a".repeat(4096))).toBe(false);
+    expect(bufferWithinBudget(Buffer.from("a".repeat(4096)))).toBe(false);
   });
 
   it("passes a file of 24 lines", () => {
-    expect(withinBudget("a\n".repeat(24))).toBe(true);
+    expect(bufferWithinBudget(Buffer.from("a\n".repeat(24)))).toBe(true);
   });
 
   it("fails a file of 25 lines", () => {
-    expect(withinBudget("a\n".repeat(25))).toBe(false);
+    expect(bufferWithinBudget(Buffer.from("a\n".repeat(25)))).toBe(false);
   });
 
   it("fails a file padded with trailing blank lines to 25 lines", () => {
-    expect(withinBudget(`${"a\n".repeat(21)}${"\n".repeat(4)}`)).toBe(false);
+    expect(bufferWithinBudget(Buffer.from(`${"a\n".repeat(21)}${"\n".repeat(4)}`))).toBe(false);
   });
 
   it("keeps the root AGENTS.md within the byte and line budget", () => {
@@ -73,10 +71,18 @@ describe("AGENTS.md budget", () => {
   });
 
   it("passes a file of 4095 raw bytes that are not valid UTF-8", () => {
+    expect(bufferWithinBudget(Buffer.alloc(4095, 0xff))).toBe(true);
+  });
+
+  it("fails a file of 4096 raw bytes of non-ASCII content", () => {
+    expect(bufferWithinBudget(Buffer.from("\u00e9".repeat(2048)))).toBe(false);
+  });
+
+  it("fails a 25-line AGENTS.md read from disk", () => {
     const directory = mkdtempSync(join(tmpdir(), "tenable-axi-budget-"));
     try {
-      writeFileSync(join(directory, "AGENTS.md"), Buffer.alloc(4095, 0xff));
-      expect(fileWithinBudget(join(directory, "AGENTS.md"))).toBe(true);
+      writeFileSync(join(directory, "AGENTS.md"), "a\n".repeat(25));
+      expect(fileWithinBudget(join(directory, "AGENTS.md"))).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
