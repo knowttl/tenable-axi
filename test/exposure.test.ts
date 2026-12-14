@@ -284,3 +284,41 @@ test.each([["card", "list", "--global", "yes"], ["card", "show", "--id", "../esc
   expect(result).toMatchObject({ code: 2, data: { error: { code: "VALIDATION_ERROR" } } });
   expect(fixture.requests).toHaveLength(0);
 });
+
+test("tag list --all paginates past 1000 rows when upstream total is smaller than row count", async () => {
+  const makeTags = (start: number, count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `tag-${start + index}`,
+    name: `Value ${start + index}`,
+    extra_properties: { tag_category_name: "Env" },
+  }));
+  const fixture = setup([
+    { body: { data: makeTags(0, 1000), pagination: { offset: 0, limit: 1000, total: 642 } } },
+    { body: { data: makeTags(1000, 20), pagination: { offset: 1000, limit: 1000, total: 642 } } },
+  ]);
+  const result = await fixture.cli(["tag", "list", "--all"]);
+  expect(result.code).toBe(0);
+  expect(result.data).toMatchObject({ count: 1020, total: 642, complete: true });
+  expect(result.data).not.toHaveProperty("cursor");
+  expect(fixture.requests.map((request) => new URL(request.url).searchParams.get("offset"))).toEqual(["0", "1000"]);
+});
+
+test("tag list --all caps at 10000 rows with ROW_BUDGET_EXCEEDED and resumes past total when total is smaller than row count", async () => {
+  const makeTags = (start: number, count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `tag-${start + index}`,
+    name: `Value ${start + index}`,
+  }));
+  const fixture = setup([
+    ...Array.from({ length: 10 }, (_, pageIndex) => ({
+      body: { data: makeTags(pageIndex * 1000, 1000), pagination: { offset: pageIndex * 1000, limit: 1000, total: 642 } },
+    })),
+    { body: { data: makeTags(10000, 10), pagination: { offset: 10000, limit: 1000, total: 642 } } },
+  ]);
+  const first = await fixture.cli(["tag", "list", "--all", "--fields", "id"]);
+  expect(first.code).toBe(0);
+  expect(first.data).toMatchObject({ count: 10000, total: 642, complete: false, reason: "ROW_BUDGET_EXCEEDED", cursor: expect.any(String) });
+  const resumed = await fixture.cli(["tag", "list", "--all", "--fields", "id", "--cursor", String(first.data.cursor)]);
+  expect(resumed.code).toBe(0);
+  expect(resumed.data).toMatchObject({ count: 10, total: 642, complete: true });
+  expect(resumed.data).not.toHaveProperty("cursor");
+  expect(new URL(fixture.requests[10]!.url).searchParams.get("offset")).toBe("10000");
+}, 15000);

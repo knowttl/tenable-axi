@@ -542,3 +542,88 @@ test("upstream secrets are redacted before any selected extra property is render
   expect(result.stdout).not.toContain("synthetic-password");
   expect(result.stdout).not.toContain(syntheticKeys.secretKey);
 });
+
+test("software list --all paginates past 1000 rows when distinct-software total is smaller than row count", async () => {
+  const softwareRow = (index: number) => ({
+    application: `app-${index % 642}`,
+    publisher: "Example Publisher",
+    extra_properties: { version: `1.0.${index}` },
+  });
+  const result = await fixture().run(["software", "list", "--all"], [
+    { body: page(Array.from({ length: 1000 }, (_, index) => softwareRow(index)), 642, 0) },
+    { body: page(Array.from({ length: 20 }, (_, index) => softwareRow(1000 + index)), 642, 1000) },
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.data).toMatchObject({ count: 1020, total: 642, complete: true });
+  expect(result.data).not.toHaveProperty("cursor");
+  expect(result.requests.map((request) => new URL(request.url).searchParams.get("offset"))).toEqual(["0", "1000"]);
+});
+
+test("software list --all paginates past 1000 rows when distinct-software total equals the first page size", async () => {
+  const softwareRow = (index: number) => ({
+    application: `app-${index % 1000}`,
+    publisher: "Example Publisher",
+    extra_properties: { version: `2.0.${index}` },
+  });
+  const result = await fixture().run(["software", "list", "--all"], [
+    { body: page(Array.from({ length: 1000 }, (_, index) => softwareRow(index)), 1000, 0) },
+    { body: page(Array.from({ length: 15 }, (_, index) => softwareRow(1000 + index)), 1000, 1000) },
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.data).toMatchObject({ count: 1015, total: 1000, complete: true });
+  expect(result.data).not.toHaveProperty("cursor");
+  expect(result.requests.map((request) => new URL(request.url).searchParams.get("offset"))).toEqual(["0", "1000"]);
+});
+
+test("software list --all stops at the 10000-row budget with complete false and a valid resume cursor when total is smaller than row count", async () => {
+  const f = fixture();
+  const softwareRow = (index: number) => ({
+    application: `app-${index % 642}`,
+    publisher: "Example Publisher",
+    extra_properties: { version: `3.0.${index}` },
+  });
+  const first = await f.run(["software", "list", "--all", "--fields", "name"], Array.from({ length: 10 }, (_, pageIndex) => ({
+    body: page(Array.from({ length: 1000 }, (_, index) => softwareRow(pageIndex * 1000 + index)), 642, pageIndex * 1000),
+  })));
+  expect(first.code).toBe(0);
+  expect(first.data).toMatchObject({ count: 10000, total: 642, complete: false, reason: "ROW_BUDGET_EXCEEDED", cursor: expect.any(String) });
+  expect(first.requests).toHaveLength(10);
+  const resumed = await f.run(["software", "list", "--all", "--fields", "name", "--cursor", String(first.data.cursor)], [
+    { body: page(Array.from({ length: 25 }, (_, index) => softwareRow(10000 + index)), 642, 10000) },
+  ]);
+  expect(resumed.code).toBe(0);
+  expect(resumed.data).toMatchObject({ count: 25, total: 642, complete: true });
+  expect(resumed.data).not.toHaveProperty("cursor");
+  expect(new URL(resumed.requests[0]!.url).searchParams.get("offset")).toBe("10000");
+}, 15000);
+
+test("software list --all completes after an empty follow-up page on an exact 1000-row boundary", async () => {
+  const result = await fixture().run(["software", "list", "--all", "--fields", "name"], [
+    { body: page(Array.from({ length: 1000 }, (_, index) => ({ application: `app-${index}`, publisher: "Example" })), 642, 0) },
+    { body: page([], 642, 1000) },
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.data).toMatchObject({ count: 1000, total: 642, complete: true });
+  expect(result.data).not.toHaveProperty("cursor");
+  expect(result.requests.map((request) => new URL(request.url).searchParams.get("offset"))).toEqual(["0", "1000"]);
+});
+
+test("software list --all respects a smaller server page cap and resumes after request budget exhaustion", async () => {
+  const f = fixture();
+  const cappedPage = (count: number, offset: number) => ({
+    data: Array.from({ length: count }, (_, index) => ({ application: `app-${offset + index}`, publisher: "Example" })),
+    pagination: { offset, limit: 200, total: 150 },
+  });
+  const first = await f.run(["software", "list", "--all", "--fields", "name"],
+    Array.from({ length: 20 }, (_, pageIndex) => ({ body: cappedPage(200, pageIndex * 200) })));
+  expect(first.code).toBe(0);
+  expect(first.data).toMatchObject({ count: 4000, total: 150, complete: false, reason: "REQUEST_BUDGET_EXCEEDED", cursor: expect.any(String) });
+  expect(first.requests).toHaveLength(20);
+  const resumed = await f.run(["software", "list", "--all", "--fields", "name", "--cursor", String(first.data.cursor)], [
+    { body: cappedPage(50, 4000) },
+  ]);
+  expect(resumed.code).toBe(0);
+  expect(resumed.data).toMatchObject({ count: 50, total: 150, complete: true });
+  expect(resumed.data).not.toHaveProperty("cursor");
+  expect(new URL(resumed.requests[0]!.url).searchParams.get("offset")).toBe("4000");
+});
