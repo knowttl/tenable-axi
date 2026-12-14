@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
 import { z } from "zod";
 import { platformTagCatalogue, platformTagInputs, tagPagination } from "./platform-tag-catalogue.js";
+import { isOffsetPageExhausted } from "./pagination.js";
 import type { credentialStore } from "./profiles.js";
 import { createTransport, TransportError, type RequestOptions } from "./transport.js";
 import type { TransportFactory } from "./exposure.js";
@@ -219,7 +220,13 @@ export async function platformTagCommand(argv: string[], store: ReturnType<typeo
         if (pagination.offset !== offset || data.length > window || pagination.limit !== window || offset + data.length > pagination.total
           || !data.length && offset < pagination.total) invalid("Malformed or non-advancing tag pagination");
         nextTotal = pagination.total;
-        nextExhausted = offset + data.length >= nextTotal;
+        nextExhausted = isOffsetPageExhausted({
+          offset,
+          pageRows: data.length,
+          requestedLimit: window,
+          reportedLimit: pagination.limit,
+          total: nextTotal,
+        });
       }
       const identity = hash(data);
       if (data.length && identity === lastPage) invalid("Tenable repeated the previous tag page");

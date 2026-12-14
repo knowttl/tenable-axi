@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
 import { z } from "zod";
 import { aliases, assetClasses, extraFields, filterExamples, filterSchema, findingCountValues, inventoryCatalogue, inventoryKinds, inventoryPage, propertyFields, sortAliases, sortableFields, wireFields, type InventoryKind } from "./inventory-catalogue.js";
+import { isOffsetPageExhausted } from "./pagination.js";
 import { credentialStore } from "./profiles.js";
 import { createTransport, TransportError, type Transport, type TransportOptions } from "./transport.js";
 
@@ -233,8 +234,16 @@ export async function inventoryCommand(argv: string[], store: ReturnType<typeof 
           if (page.pagination.offset !== offset) invalid("The server returned a different or repeated offset");
           total = page.pagination.total ?? total;
         }
-        exhausted = total !== null ? offset + data.length >= total : data.length < pageLimit;
         if (!data.length && total !== null && offset < total) invalid("The server returned an empty page before the reported total");
+        // Software search returns a distinct-software count in pagination.total rather than a row total.
+        exhausted = isOffsetPageExhausted({
+          offset,
+          pageRows: data.length,
+          requestedLimit: pageLimit,
+          reportedLimit: page.pagination?.limit,
+          total,
+          totalIsRowCount: kind !== "software",
+        });
       }
       if (skip > data.length) invalid("The resumed page no longer contains the saved position");
       const take = Math.min(data.length - skip, (verb === "show" ? 2 : rowLimit) - rows.length);

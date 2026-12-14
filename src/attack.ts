@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
 import { z } from "zod";
 import { attackCatalogue, attackFields, attackFilterSchema, attackPage, logFields, logPage, techniqueFields } from "./attack-catalogue.js";
+import { isOffsetPageExhausted } from "./pagination.js";
 import { credentialStore } from "./profiles.js";
 import { createTransport, TransportError, type Transport, type TransportOptions } from "./transport.js";
 
@@ -198,7 +199,13 @@ export async function attackCommand(argv: string[], store: ReturnType<typeof cre
         const identity = hash(data);
         if (data.length && identity === lastPage) invalid("The server repeated the previous page");
         lastPage = identity;
-        exhausted = total !== null ? offset + data.length >= total : data.length < limit;
+        exhausted = isOffsetPageExhausted({
+          offset,
+          pageRows: data.length,
+          requestedLimit: limit,
+          reportedLimit: page.pagination?.limit,
+          total,
+        });
       }
       offset += data.length;
       if (!Number.isSafeInteger(offset)) invalid("The server returned an unrepresentable offset");

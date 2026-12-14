@@ -141,6 +141,7 @@ Missing `pagination.total` fails validation rather than inventing a count.
 These counts are independent reads rather than a snapshot, and sensor values can overlap; their sum is not a distinct finding total.
 Simple filters use `--filter 'severity = ["HIGH"]'`; `--filter-file` accepts a flat JSON array of `{property, operator, value: string[]}` and rejects nested boolean expressions.
 Software defaults to name, version, and publisher because the pinned API exposes no stable software ID.
+Because upstream `pagination.total` on software search can report a distinct-software count smaller than the number of versioned rows, `software list` keeps paging past full pages until a short or empty page is returned, or stops with `complete: false`, a budget/limit reason, and a resume cursor.
 
 ## Doctor and exposure cards
 
