@@ -6,6 +6,7 @@ import { resolve, sep } from "node:path";
 import { z } from "zod";
 import { catalogue, DESCRIPTION, SETUP_GUIDANCE, transportBindings } from "./catalogue.js";
 import { cardDetails, cardRecord, properties, tagRecord } from "./exposure-contracts.js";
+import { isOffsetPageExhausted } from "./pagination.js";
 import { credentialStore } from "./profiles.js";
 import { createTransport, TransportError, type Transport, type TransportOptions } from "./transport.js";
 
@@ -243,15 +244,16 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
   const rows: Record<string, unknown>[] = [];
   const pages = new Set<string>();
   let pending = parsedCursor?.pending ?? [];
-  let total = parsedCursor?.total, complete = false, reason = "limit", failure: TransportError | undefined;
+  const hadPending = pending.length > 0;
+  let total = parsedCursor?.total, complete = false, reason = flags.has("all") ? "ROW_BUDGET_EXCEEDED" : "LIMIT", failure: TransportError | undefined;
   const buffered = pending.map((record) => project(record));
   rows.push(...buffered.slice(0, limit));
   pending = pending.slice(rows.length);
-  complete = !pending.length && total !== undefined && offset >= total;
+  complete = hadPending && !pending.length && total !== undefined && offset === total;
   for (let page = 0; page < 20 && !complete && rows.length < limit; page++) {
     const window = Math.min(name === "tag list" ? 1000 : 25, limit - rows.length);
     try {
-      const response = (await transport.request(operation, { query: { ...query, limit: window, offset }, ...(body ? { body } : {}) })).body as { data: unknown[]; pagination?: { total?: number; total_record_count?: number } };
+      const response = (await transport.request(operation, { query: { ...query, limit: window, offset }, ...(body ? { body } : {}) })).body as { data: unknown[]; pagination?: { total?: number; total_record_count?: number; limit?: number } };
       if (response.data.length > (name === "tag list" ? window : 25)) throw new TransportError({ code: "RESPONSE_INVALID", message: "Tenable returned more rows than the page bound", operation });
       const records = response.data.map((record) => project(name === "tag list" ? tagRecord.parse(record) : cardRecord.parse(record)));
       const pageIdentity = JSON.stringify(response.data.map((record) => (record as { id: string }).id));
@@ -261,15 +263,24 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
       // Redact before encoding: base64 cursors must not bypass output redaction.
       const nextPending = store.redactor.payload(remainder) as z.infer<typeof cardRecord>[];
       const nextTotal = response.pagination?.total_record_count ?? response.pagination?.total ?? total;
+      const pageOffset = offset;
       const nextCursor = Buffer.from(JSON.stringify({ scope, offset: offset + records.length, pending: nextPending, total: nextTotal })).toString("base64url");
       if (nextCursor.length > cursorMaxLength) throw new TransportError({ code: "RESPONSE_INVALID", message: "Card continuation exceeds the cursor byte bound", operation });
       pending = nextPending;
       rows.push(...records.slice(0, window));
       offset += records.length;
       total = nextTotal;
-      complete = !pending.length && (records.length === 0 || total !== undefined && offset >= total);
-      if (complete || rows.length >= limit || name === "home") break;
-      reason = "request budget";
+      complete = !pending.length && isOffsetPageExhausted({
+        offset: pageOffset,
+        pageRows: records.length,
+        requestedLimit: name === "tag list" ? window : 25,
+        reportedLimit: response.pagination?.limit,
+        total: total ?? null,
+        shortPageExhaustsWithoutTotal: false,
+      });
+      if (complete) break;
+      if (rows.length >= limit || name === "home") { reason = flags.has("all") ? "ROW_BUDGET_EXCEEDED" : "LIMIT"; break; }
+      reason = "REQUEST_BUDGET_EXCEEDED";
     } catch (error) {
       if (!(error instanceof TransportError) || !rows.length) throw error;
       reason = error.error.code;
