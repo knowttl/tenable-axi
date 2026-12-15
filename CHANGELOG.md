@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/knowttl/tenable-axi/compare/v0.1.10...v0.1.11) (2026-12-15)
+
+
+### Bug Fixes
+
+* keep paging full offset pages when total is smaller than row count ([#61](https://github.com/knowttl/tenable-axi/issues/61)) ([97d8afe](https://github.com/knowttl/tenable-axi/commit/97d8afec6be8b3e82e116f8f8cf0b72dafedb197))
+
 ## [0.1.10](https://github.com/knowttl/tenable-axi/compare/v0.1.9...v0.1.10) (2026-12-02)
 
 
