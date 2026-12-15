@@ -53,7 +53,15 @@ function hookFixture() {
   const run = (args: string[], extra: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [entry, ...args], {
     cwd: home, env: { ...isolated, ...extra }, encoding: "utf8", timeout: 10_000,
   });
-  return { home, env: isolated, run, cleanup: () => rmSync(home, { recursive: true, force: true }) };
+  const setupWindows = (scope: string, env: NodeJS.ProcessEnv = isolated) => {
+    if (process.platform === "win32") return run(["setup", "hooks", "--scope", scope], env);
+    return spawnSync(process.execPath, ["--input-type=module", "-e", `
+      Object.defineProperty(process, "platform", { value: "win32" });
+      const { main } = await import(${JSON.stringify(pathToFileURL(join(packageRoot, "dist/src/cli.js")).href)});
+      await main(["setup", "hooks", "--scope", ${JSON.stringify(scope)}]);
+    `], { cwd: home, env, encoding: "utf8" });
+  };
+  return { home, env: isolated, run, setupWindows, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
 
 function runInstalledHook(hook: { command: string; args?: string[]; commandWindows?: string }, home: string, env: NodeJS.ProcessEnv) {
@@ -234,11 +242,7 @@ test.each(["user", "project"])("%s Windows setup emits an executable Claude argu
   const fixture = hookFixture();
   try {
     const env = { ...fixture.env, CLAUDE_CONFIG_DIR: join(fixture.home, "alternate-claude") };
-    const setup = () => spawnSync(process.execPath, ["--input-type=module", "-e", `
-      Object.defineProperty(process, "platform", { value: "win32" });
-      const { main } = await import(${JSON.stringify(pathToFileURL(join(packageRoot, "dist/src/cli.js")).href)});
-      await main(["setup", "hooks", "--scope", ${JSON.stringify(scope)}]);
-    `], { cwd: fixture.home, env, encoding: "utf8" });
+    const setup = () => fixture.setupWindows(scope, env);
     const result = setup();
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const path = join(scope === "user" ? env.CLAUDE_CONFIG_DIR : join(fixture.home, ".claude"), "settings.json");
@@ -256,10 +260,10 @@ test.each(["user", "project"])("%s Windows setup emits an executable Claude argu
   } finally { fixture.cleanup(); }
 }, 30_000);
 
-test.skipIf(process.platform !== "win32").each(["user", "project"])("%s Windows hooks execute through Claude exec form and Codex's Windows command", (scope) => {
+test.each(["user", "project"])("%s Windows hooks supply executable Claude and Codex arguments", (scope) => {
   const fixture = hookFixture();
   try {
-    const result = fixture.run(["setup", "hooks", "--scope", scope]);
+    const result = fixture.setupWindows(scope);
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const claudePath = join(fixture.home, ".claude/settings.json");
     const codexPath = join(fixture.home, ".codex/hooks.json");
@@ -268,12 +272,22 @@ test.skipIf(process.platform !== "win32").each(["user", "project"])("%s Windows 
     const claudeContext = spawnSync(claude.command, claude.args, { cwd: fixture.home, env: fixture.env, encoding: "utf8" });
     expect(claudeContext.status, claudeContext.stderr).toBe(0);
     expect(decode(claudeContext.stdout)).toMatchObject({ status: "not configured" });
-    const codexContext = spawnSync(codex.commandWindows, { shell: true, cwd: fixture.home, env: fixture.env, encoding: "utf8" });
+    const encoded = /^powershell\.exe -NoProfile -NonInteractive -EncodedCommand (\S+)$/.exec(codex.commandWindows);
+    expect(encoded).toBeTruthy();
+    const script = Buffer.from(encoded![1]!, "base64").toString("utf16le");
+    const payload = /FromBase64String\('([^']+)'\)/.exec(script);
+    expect(payload).toBeTruthy();
+    const argv = JSON.parse(Buffer.from(payload![1]!, "base64").toString("utf8"));
+    expect(argv).toEqual([claude.command, ...claude.args]);
+    const options = { cwd: fixture.home, env: fixture.env, encoding: "utf8" } as const;
+    const codexContext = process.platform === "win32"
+      ? spawnSync(codex.commandWindows, { ...options, shell: true })
+      : spawnSync(argv[0], argv.slice(1), options);
     expect(codexContext.status, codexContext.stderr).toBe(0);
     expect(decode(codexContext.stdout)).toMatchObject({ status: "not configured" });
     const paths = [claudePath, codexPath];
     const before = paths.map((path) => ({ content: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs }));
-    expect(fixture.run(["setup", "hooks", "--scope", scope]).status).toBe(0);
+    expect(fixture.setupWindows(scope).status).toBe(0);
     expect(paths.map((path) => ({ content: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs }))).toEqual(before);
   } finally { fixture.cleanup(); }
 });

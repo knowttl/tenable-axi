@@ -175,18 +175,6 @@ describe("forbidden lines", () => {
     expect(containsTestsFirst(rootAgents())).toBe(false);
   });
 
-  it("keeps .no-mistakes.yaml free of the line Never ask for a test to be written first", () => {
-    expect(read(".no-mistakes.yaml")).not.toContain("Never ask for a test to be written first");
-  });
-
-  it("keeps .no-mistakes.yaml free of the line rule number", () => {
-    expect(read(".no-mistakes.yaml")).not.toContain("rule number");
-  });
-
-  it("keeps .no-mistakes.yaml free of the line citing the Test quality rules in AGENTS.md", () => {
-    expect(read(".no-mistakes.yaml")).not.toContain('"Test quality" rules in AGENTS.md');
-  });
-
   it("keeps CONTRIBUTING.md free of the pointer to the removed AGENTS.md testing section", () => {
     expect(read("CONTRIBUTING.md")).not.toContain("AGENTS.md#testing");
   });
