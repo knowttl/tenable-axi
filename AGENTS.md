@@ -1,8 +1,8 @@
 # Contributing agents
 
 Use Node.js 24 or later and pnpm through Corepack.
-Commands live in `package.json`; see [development and testing](CONTRIBUTING.md#development-and-testing) for the build, lint, `spec:check` and `docs:check` steps.
-Run `corepack pnpm run test:selective` while iterating and `corepack pnpm test` for the full suite.
+Run `corepack pnpm run test:selective` for full validation, including build, lint, typechecking, the full Vitest suite, `spec:check` and `docs:check`.
+See [development and testing](CONTRIBUTING.md#development-and-testing) for setup and individual commands.
 Do not add a hosted test workflow; see [releases](CONTRIBUTING.md#releases) for hosted publication checks.
 Read the canonical test-quality rules in the verification skill.
 Follow the bstack Non-negotiables in /bstack-mode.

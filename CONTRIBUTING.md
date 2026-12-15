@@ -23,12 +23,11 @@ Deny external network access and isolate HOME, XDG directories, `CLAUDE_CONFIG_D
 Use the fake transport for domain tests and the fake HTTPS Tenable for critical packaged-CLI journeys.
 Follow the bstack verification skill for test-quality rules, and the [change recipe and tests](docs/design.md#change-recipe-and-tests) for this project's contract.
 Never require a live tenant, customer data, or a real credential for a test.
-T1 configures `.no-mistakes.yaml` following vectra-axi's separated prepare/test/lint command pattern.
-`corepack pnpm test` always builds, typechecks, and runs the full Vitest suite in an isolated environment with the process-tree network guard.
-`corepack pnpm run test:selective` runs the full suite plus `spec:check` and `docs:check`; there is no hand-kept selective test map.
-No hosted pull-request test CI is configured; `.no-mistakes.yaml` declares `no_ci: true`.
-Hosted publication checks are described under [releases](#releases).
-Run the [development commands](#development-and-testing) before review.
+
+Run `corepack pnpm run test:selective` for full validation before review.
+It runs `pnpm test`, then `spec:check` and `docs:check`.
+`pnpm test` builds the project, runs `lint` (which delegates to `typecheck`), and runs the full Vitest suite in an isolated environment with the process-tree network guard.
+Skipped, todo, and focused (`.only`) tests fail validation.
 After catalogue changes, follow the [documentation generation commands](#development-and-testing).
 Repeat changed async, clock, and I/O tests to detect leaks and order dependence.
 Live acceptance is a separate, explicitly authorized manual activity described in T13.
@@ -52,13 +51,20 @@ Do not add agent co-author trailers automatically.
 
 ## Development and testing
 
+Install dependencies and run full validation with Node.js 24 or later and Corepack.
+
 ```sh
 corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
+corepack pnpm run test:selective
+```
+
+Run individual checks as needed during development.
+
+```sh
 corepack pnpm run build
 node scripts/isolated.ts node bin/tenable-axi.js --help
 node scripts/isolated.ts node bin/tenable-axi.js --version
 corepack pnpm test
-corepack pnpm run test:selective
 corepack pnpm run lint
 corepack pnpm run spec:check
 corepack pnpm run docs:check
