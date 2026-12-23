@@ -3,7 +3,7 @@
 Use Node.js 24 or later and pnpm through Corepack.
 Run `corepack pnpm run test:selective` for full validation, including build, lint, typechecking, the full Vitest suite, `spec:check` and `docs:check`.
 See [development and testing](CONTRIBUTING.md#development-and-testing) for setup and individual commands.
-Do not add a hosted test workflow; see [releases](CONTRIBUTING.md#releases) for hosted publication checks.
+Do not add a hosted test workflow; see [releases](CONTRIBUTING.md#releases) for what hosted publication runs.
 Read the canonical test-quality rules in the verification skill.
 Follow the bstack Non-negotiables in /bstack-mode.
 The project test contract is in [change recipe and tests](docs/design.md#change-recipe-and-tests) and [verification](CONTRIBUTING.md#verification).

@@ -74,13 +74,14 @@ See [verification](#verification) for offline isolation and full-suite verificat
 The [capability map](docs/design.md#capability-map) defines planned v1 scope; the generated [inventory](inventory/capabilities.json) records every pinned operation's classification and does not enable execution.
 After catalogue changes, rebuild and run `corepack pnpm run docs:generate` to regenerate the command reference and skill.
 Tests and manual CLI checks use temporary HOME/XDG directories and synthetic fixtures, with no live tenant or real credentials.
-Pull requests are validated locally; hosted checks run only during [release publication](#releases).
+Pull requests and releases are validated locally; the hosted [release workflow](#releases) only builds and publishes.
 
 
 ## Releases
 
 Release-please owns versions, tags, release notes and changelog updates.
-The release workflow publishes only when release-please creates a release, after build, lint, offline fake tarball tests, spec and documentation checks.
-It publishes the verified tarball with npm provenance through OIDC trusted publishing, with no stored npm token.
+The release workflow publishes only when release-please creates a release.
+It installs the frozen lockfile, builds and packs the tarball, and runs no tests, lint, spec or documentation checks.
+It publishes the packed tarball with npm provenance through OIDC trusted publishing, with no stored npm token.
 Trusted publishing uses `knowttl/tenable-axi` and `.github/workflows/release-please.yml`.
 Live acceptance is separate from offline verification and requires explicit authorization.
