@@ -1,7 +1,7 @@
 import { decode } from "@toon-format/toon";
 import { afterEach, expect, test, vi } from "vitest";
 import { main } from "../src/cli.js";
-import { transportBindings } from "../src/catalogue.js";
+import { catalogue, transportBindings } from "../src/catalogue.js";
 import { fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
 
@@ -31,6 +31,16 @@ test.each([[], ["card", "list"], ["tag", "list"], ["asset", "list"], ["auth", "s
   const result = await fixture.cli([...args, "--axi-review-unknown"]);
   expect(result).toMatchObject({ code: 2, data: { error: { code: "VALIDATION_ERROR", message: expect.stringContaining("--axi-review-unknown") },
     help: expect.arrayContaining([expect.stringContaining(`Valid flags for ${args.join(" ") || "home"}:`)]) } });
+  expect(fixture.requests).toHaveLength(0);
+});
+
+test("an unknown top-level command names every command group without service calls", async () => {
+  const fixture = setup();
+  const result = await fixture.cli(["axi-review-unknown"]);
+  const groups = [...new Set(Object.keys(catalogue).map((name) => name.split(" ")[0]))];
+  expect(result).toMatchObject({ code: 2, data: { error: { code: "VALIDATION_ERROR" } } });
+  expect(result.data.help).toEqual([`Valid commands: ${groups.join(", ")}; run tenable-axi --help`]);
+  expect(groups).toEqual(expect.arrayContaining(["asset", "export", "raw", "setup", "initiative"]));
   expect(fixture.requests).toHaveLength(0);
 });
 

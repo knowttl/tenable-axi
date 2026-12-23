@@ -45,7 +45,7 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
   const usage = (message = "Unknown command, argument, duplicate or invalid flag"): never => {
     throw new AxiError(message, "VALIDATION_ERROR", [entry
       ? `Valid flags for ${name}: ${Object.keys(entry.flags).map((flag) => `--${flag}`).join(", ")}`
-      : "Valid commands: home, card list, card show, tag list, tag properties, doctor, hook; run tenable-axi --help"]);
+      : `Valid commands: ${[...new Set(Object.keys(catalogue).map((command) => command.split(" ")[0]))].join(", ")}; run tenable-axi --help`]);
   };
   if (!entry) usage();
   const flags = new Map<string, string>();
