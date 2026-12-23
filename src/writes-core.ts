@@ -20,6 +20,9 @@ export type MutationOperation = Readonly<{
   current?: (transport: Pick<Transport, "request">, input: unknown) => Promise<{ state: unknown; noop?: boolean }>;
   effect: string;
   readBackHelp: readonly string[];
+  // The vendor role that reads the result is enough to start it, so the
+  // write setting does not gate it. Preview, confirmation and the journal still apply.
+  vendorRead?: true;
 }>;
 export type MutationPreview = Readonly<{
   profile: string; operation: string; target: MutationTarget; effect: string;
@@ -169,8 +172,10 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
         : target.payload !== true)) fail("VALIDATION_ERROR", "An exact mutation target is required", operation);
     if ("ids" in target) target.ids = [...new Set(target.ids)].sort();
     if (flags.execute && flags.dryRun) fail("VALIDATION_ERROR", "--execute and --dry-run are mutually exclusive", operation);
-    if (forced || store.readOnly() || !scope.allowWrites) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
-    if (!scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
+    if (!definition!.vendorRead) {
+      if (forced || store.readOnly() || !scope.allowWrites) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
+      if (!scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
+    }
     const connection = sender();
     const plan = connection.prepare(operation, request);
     const { effect: _effect, ...identity } = plan;

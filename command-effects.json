@@ -1,0 +1,274 @@
+{
+  "generatedBy": "scripts/generate-docs.ts",
+  "tool": "tenable-axi",
+  "effects": {
+    "read": "Reads Tenable data or starts an export with the read role",
+    "write": "Can change Tenable state",
+    "local": "Makes no Tenable request"
+  },
+  "commands": [
+    {
+      "command": "asset investigate",
+      "effect": "read"
+    },
+    {
+      "command": "asset list",
+      "effect": "read"
+    },
+    {
+      "command": "asset properties",
+      "effect": "read"
+    },
+    {
+      "command": "asset show",
+      "effect": "read"
+    },
+    {
+      "command": "attack-path list",
+      "effect": "read"
+    },
+    {
+      "command": "attack-technique list",
+      "effect": "read"
+    },
+    {
+      "command": "auth status",
+      "effect": "local"
+    },
+    {
+      "command": "card list",
+      "effect": "read"
+    },
+    {
+      "command": "card show",
+      "effect": "read"
+    },
+    {
+      "command": "combination create",
+      "effect": "write"
+    },
+    {
+      "command": "combination delete",
+      "effect": "write"
+    },
+    {
+      "command": "combination filters",
+      "effect": "read"
+    },
+    {
+      "command": "combination list",
+      "effect": "read"
+    },
+    {
+      "command": "combination show",
+      "effect": "read"
+    },
+    {
+      "command": "combination update",
+      "effect": "write"
+    },
+    {
+      "command": "config path",
+      "effect": "local"
+    },
+    {
+      "command": "connector logs",
+      "effect": "read"
+    },
+    {
+      "command": "doctor",
+      "effect": "read"
+    },
+    {
+      "command": "export asset jobs",
+      "effect": "read"
+    },
+    {
+      "command": "export asset start",
+      "effect": "read",
+      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+    },
+    {
+      "command": "export attack download",
+      "effect": "read",
+      "note": "Saves a redacted file on the local host"
+    },
+    {
+      "command": "export attack status",
+      "effect": "read"
+    },
+    {
+      "command": "export attack-path start",
+      "effect": "read",
+      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+    },
+    {
+      "command": "export attack-technique start",
+      "effect": "read",
+      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+    },
+    {
+      "command": "export finding jobs",
+      "effect": "read"
+    },
+    {
+      "command": "export finding start",
+      "effect": "read",
+      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+    },
+    {
+      "command": "export inventory download",
+      "effect": "read",
+      "note": "Saves a redacted file on the local host"
+    },
+    {
+      "command": "export inventory status",
+      "effect": "read"
+    },
+    {
+      "command": "export mitre-heatmap start",
+      "effect": "read",
+      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+    },
+    {
+      "command": "finding list",
+      "effect": "read"
+    },
+    {
+      "command": "finding properties",
+      "effect": "read"
+    },
+    {
+      "command": "finding show",
+      "effect": "read"
+    },
+    {
+      "command": "finding summary",
+      "effect": "read"
+    },
+    {
+      "command": "home",
+      "effect": "read"
+    },
+    {
+      "command": "hook",
+      "effect": "local"
+    },
+    {
+      "command": "initiative create",
+      "effect": "write"
+    },
+    {
+      "command": "initiative delete",
+      "effect": "write"
+    },
+    {
+      "command": "initiative list",
+      "effect": "read"
+    },
+    {
+      "command": "initiative show",
+      "effect": "read"
+    },
+    {
+      "command": "initiative update",
+      "effect": "write"
+    },
+    {
+      "command": "profile list",
+      "effect": "local"
+    },
+    {
+      "command": "raw get",
+      "effect": "read"
+    },
+    {
+      "command": "raw write",
+      "effect": "write"
+    },
+    {
+      "command": "setup hooks",
+      "effect": "local"
+    },
+    {
+      "command": "software list",
+      "effect": "read"
+    },
+    {
+      "command": "software properties",
+      "effect": "read"
+    },
+    {
+      "command": "tag asset-filter list",
+      "effect": "read"
+    },
+    {
+      "command": "tag assignment add",
+      "effect": "write"
+    },
+    {
+      "command": "tag assignment list",
+      "effect": "read"
+    },
+    {
+      "command": "tag assignment remove",
+      "effect": "write"
+    },
+    {
+      "command": "tag category create",
+      "effect": "write"
+    },
+    {
+      "command": "tag category delete",
+      "effect": "write"
+    },
+    {
+      "command": "tag category list",
+      "effect": "read"
+    },
+    {
+      "command": "tag category show",
+      "effect": "read"
+    },
+    {
+      "command": "tag category update",
+      "effect": "write"
+    },
+    {
+      "command": "tag exclusion list",
+      "effect": "read"
+    },
+    {
+      "command": "tag list",
+      "effect": "read"
+    },
+    {
+      "command": "tag properties",
+      "effect": "read"
+    },
+    {
+      "command": "tag value bulk-delete",
+      "effect": "write"
+    },
+    {
+      "command": "tag value create",
+      "effect": "write"
+    },
+    {
+      "command": "tag value delete",
+      "effect": "write"
+    },
+    {
+      "command": "tag value list",
+      "effect": "read"
+    },
+    {
+      "command": "tag value show",
+      "effect": "read"
+    },
+    {
+      "command": "tag value update",
+      "effect": "write"
+    }
+  ]
+}

@@ -64,18 +64,31 @@ test.each(["asset", "finding"])("%s start previews the complete scope then creat
 });
 
 test.each([
-  [{ allowWrites: false, operations: [] }, undefined, "WRITES_DISABLED"],
-  [{ allowWrites: true, operations: [] }, undefined, "OPERATION_NOT_WRITABLE"],
-  [{ allowWrites: true, operations: ["inventory-export-assets"] }, "true", "WRITES_DISABLED"],
-])("export creation policy blocks previews and sends: %j", async (writes, forced, code) => {
+  [{ allowWrites: false, operations: [] }, undefined],
+  [{ allowWrites: true, operations: [] }, undefined],
+  [{ allowWrites: false, operations: [] }, "true"],
+])("export creation is a read that previews and creates without the write setting: %j, read-only %s", async (writes, forced) => {
   const f = fixture();
   f.config({ example: { writes } });
   if (forced) f.env.TENABLE_AXI_READ_ONLY = forced;
-  const preview = await f.run(["asset", "start", "--wait"]);
-  const execute = await f.run(["asset", "start", "--wait", "--execute", "--confirm", "anything"]);
-  expect(preview.data.error.code).toBe(code);
-  expect(execute.data.error.code).toBe(code);
-  expect([...preview.requests, ...execute.requests]).toHaveLength(0);
+  const preview = await f.run(["asset", "start"]);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run", preview: { operation: "inventory-export-assets" } }, requests: [] });
+  const wrong = await f.run(["asset", "start", "--execute", "--confirm", "anything"]);
+  expect(wrong.data.error.code).toBe("CONFIRM_MISMATCH");
+  expect(wrong.requests).toHaveLength(0);
+  const created = await f.run(["asset", "start", "--execute", "--confirm", preview.data.preview.confirm], [{ body: { export_id: id } }]);
+  expect(created).toMatchObject({ code: 0, data: { job: { id, state: "QUEUED" } } });
+  expect(created.requests).toHaveLength(1);
+});
+
+test("export creation passes Tenable's 403 on as PERMISSION_DENIED", async () => {
+  const f = fixture();
+  f.config({ example: { writes: { allowWrites: false, operations: [] } } });
+  const preview = await f.run(["finding", "start"]);
+  const denied = await f.run(["finding", "start", "--execute", "--confirm", preview.data.preview.confirm], [{ status: 403, body: { message: "Denied" } }]);
+  expect(denied.code).toBe(1);
+  expect(denied.data).toMatchObject({ error: { code: "PERMISSION_DENIED", status: 403 } });
+  expect(denied.requests).toHaveLength(1);
 });
 
 test("changing export format invalidates the full payload confirmation", async () => {

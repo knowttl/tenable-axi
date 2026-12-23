@@ -17,6 +17,7 @@
     "bin",
     "dist/src",
     "inventory/capabilities.json",
+    "command-effects.json",
     "axi-credential.schema.json",
     "docs/commands.md",
     "skills"

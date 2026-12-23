@@ -58,16 +58,35 @@ test.each(["attack-path", "attack-technique", "mitre-heatmap"])("%s creates one 
 });
 
 test.each([
-  { policy: { allowWrites: false, operations: [operation] }, forced: undefined, execute: false, code: "WRITES_DISABLED" },
-  { policy: { allowWrites: true, operations: [] }, forced: undefined, execute: false, code: "OPERATION_NOT_WRITABLE" },
-  { policy: { allowWrites: true, operations: [operation] }, forced: "true", execute: false, code: "WRITES_DISABLED" },
-  { policy: { allowWrites: true, operations: [operation] }, forced: undefined, execute: true, code: "CONFIRM_MISMATCH" },
-])("creation refuses $code before sending", async ({ policy, forced, execute, code }) => {
+  { policy: { allowWrites: false, operations: [] }, forced: undefined },
+  { policy: { allowWrites: true, operations: [] }, forced: undefined },
+  { policy: { allowWrites: false, operations: [] }, forced: "true" },
+])("creation is a read that previews and creates without the write setting: $policy, read-only $forced", async ({ policy, forced }) => {
   const f = fixture();
   f.config({ example: { writes: policy } }); f.env.TENABLE_AXI_READ_ONLY = forced;
-  const result = await f.run([...f.start, "--wait", ...(execute ? ["--execute", "--confirm", "wrong"] : [])]);
+  const preview = await f.run(f.start);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run", preview: { operation } }, requests: [] });
+  const created = await f.run([...f.start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ body: { export_id: id } }]);
+  expect(created).toMatchObject({ code: 0, data: { job: { id, state: "SUBMITTED" } } });
+  expect(created.requests).toHaveLength(1);
+  expect(created.requests[0]!.init.method).toBe("POST");
+  expect(f.journal()).toContain('"result":"SUCCESS"');
+});
+
+test("creation from an environment profile previews and creates", async () => {
+  const f = fixture();
+  const start = f.start.filter((word, index, all) => word !== "--profile" && all[index - 1] !== "--profile");
+  const preview = await f.run(start);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run", preview: { profile: "env" } } });
+  const created = await f.run([...start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ body: { export_id: id } }]);
+  expect(created).toMatchObject({ code: 0, data: { job: { id } } });
+});
+
+test("creation still refuses a mismatched confirmation before sending", async () => {
+  const f = fixture();
+  const result = await f.run([...f.start, "--wait", "--execute", "--confirm", "wrong"]);
   expect(result.code).toBe(1);
-  expect(result.data).toMatchObject({ error: { code } });
+  expect(result.data).toMatchObject({ error: { code: "CONFIRM_MISMATCH" } });
   expect(result.requests).toHaveLength(0);
   expect(existsSync(join(f.home, "state/tenable-axi/writes.log"))).toBe(false);
 });

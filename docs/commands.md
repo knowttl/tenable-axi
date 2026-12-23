@@ -97,13 +97,13 @@ Investigate Tenable One exposure and run explicitly guarded writes.
 | `tenable-axi export asset start` | Preview or create an inventory asset export job |
 | `tenable-axi export attack download` | Download an attack export to a new file, redacting JSON/CSV within 128 MiB |
 | `tenable-axi export attack status` | Read an attack export job; no polling by default |
-| `tenable-axi export attack-path start` | Preview or start one attack-path export; requires configured write scope and ATTACK_PATH.WRITE |
-| `tenable-axi export attack-technique start` | Preview or start one attack-technique export; requires configured write scope and ATTACK_PATH.WRITE |
+| `tenable-axi export attack-path start` | Preview or start one attack-path export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
+| `tenable-axi export attack-technique start` | Preview or start one attack-technique export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
 | `tenable-axi export finding jobs` | List recent inventory finding export jobs |
 | `tenable-axi export finding start` | Preview or create an inventory finding export job |
 | `tenable-axi export inventory download` | Download one inventory chunk to a new redacted file |
 | `tenable-axi export inventory status` | Read one inventory export status; no polling by default |
-| `tenable-axi export mitre-heatmap start` | Preview or start one mitre-heatmap export; requires configured write scope and ATTACK_PATH.WRITE |
+| `tenable-axi export mitre-heatmap start` | Preview or start one mitre-heatmap export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
 | `tenable-axi finding list` | Search findings |
 | `tenable-axi finding properties` | Discover finding properties and supported operators |
 | `tenable-axi finding show` | Find one finding by exact ID search |
@@ -651,7 +651,7 @@ tenable-axi export attack status --id <id> --wait
 
 ## export attack-path start
 
-Preview or start one attack-path export; requires configured write scope and ATTACK_PATH.WRITE
+Preview or start one attack-path export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
 
 Operation: `apa-export-attack-path`.
 
@@ -675,7 +675,7 @@ tenable-axi export attack-path start --body-file export.json --execute --confirm
 
 ## export attack-technique start
 
-Preview or start one attack-technique export; requires configured write scope and ATTACK_PATH.WRITE
+Preview or start one attack-technique export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
 
 Operation: `apa-export-attack-technique`.
 
@@ -794,7 +794,7 @@ tenable-axi export inventory status --id <id> --wait
 
 ## export mitre-heatmap start
 
-Preview or start one mitre-heatmap export; requires configured write scope and ATTACK_PATH.WRITE
+Preview or start one mitre-heatmap export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
 
 Operation: `apa-export-mitre-heatmap`.
 

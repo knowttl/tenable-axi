@@ -8,7 +8,8 @@ Only the exact origin `https://cloud.tenable.com` is supported.
 
 Named writes require a file profile with `writes.allowWrites: true` and exact operation IDs in `writes.operations`, including for previews.
 There is no environment allowlist gate.
-For example, allow only `inventory-export-assets` to preview or create asset exports.
+For example, allow only `initiatives-create` to preview or create initiatives.
+Export creation is a read and needs no write setting; see [inventory exports](behavior.md#inventory-exports).
 Run a named write without `--execute` to inspect its redacted preview.
 After reviewing the target and effect, repeat with `--execute --confirm '<exact preview confirmation>'`.
 `--dry-run` is explicit preview and excludes `--execute`.
@@ -22,8 +23,6 @@ State re-reads narrow races but do not provide atomic comparison where the API h
 
 | Family | Exact configured operation IDs | Details |
 | --- | --- | --- |
-| Inventory exports | `inventory-export-assets`, `inventory-export-findings` | [Inventory exports](behavior.md#inventory-exports) |
-| Attack exports | `apa-export-attack-path`, `apa-export-attack-technique`, `apa-export-mitre-heatmap` | [Attack exports](behavior.md#attack-exports) |
 | Exposure Response | `initiatives-create/update/delete`, `combinations-create/update/delete` (one exact ID per verb) | [Exposure Response](behavior.md#exposure-response) |
 | Platform tags | Exact operation ID from the ledger for each category, value or assignment mutation | [Platform tags](behavior.md#platform-tags) |
 
@@ -36,8 +35,8 @@ See [raw API behavior](behavior.md#raw-api) for passthrough controls, immediate 
 CLI configuration never grants Tenable permissions or entitlements.
 HTTP 403 returns `PERMISSION_DENIED` with “Not licensed or not permitted for this key” and documented privilege advice.
 Inventory needs `EXPOSURE_MANAGEMENT.INVENTORY.INVENTORY.READ`.
-Inventory exports need `EXPOSURE_MANAGEMENT.INVENTORY.INVENTORY.EXPORT`.
-Attack exports need `EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE`.
+Inventory exports, including their creation, need the Basic [16] role or `EXPOSURE_MANAGEMENT.INVENTORY.INVENTORY.EXPORT`.
+Attack exports, including their creation, need the Basic [16] role or `EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE`.
 Connector logs have elevated permissions; their denial does not imply ordinary inventory users need Administrator.
 See the [complete permission ledger](design.md#complete-operation-ledger) and [command reference](commands.md).
 

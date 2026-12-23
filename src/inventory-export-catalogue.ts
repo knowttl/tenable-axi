@@ -31,7 +31,7 @@ export const inventoryExportBindings: Readonly<Record<string, OperationBinding>>
   "inventory-export-download": { ...commonBinding, method: "GET", path: `${base}/{export_id}/download/{chunk_id}`, effect: "read", query: [], decoder: z.unknown(), responseMode: "file" },
 };
 export const inventoryExportMutations: Readonly<Record<string, MutationOperation>> = Object.fromEntries(["assets", "findings"].map((kind) => [
-  `inventory-export-${kind}`, { input: exportInput,
+  `inventory-export-${kind}`, { input: exportInput, vendorRead: true as const,
     prepare: (input: unknown) => ({ target: { kind: `inventory-${kind}-export`, payload: true as const }, request: exportInput.parse(input) }),
     effect: "Create one tenant-side inventory export job with the selected filters, properties, format and compression; no server dry run or idempotency guarantee",
     readBackHelp: [`Run tenable-axi export ${kind === "assets" ? "asset" : "finding"} jobs to reconcile creation; never replay an unknown outcome`],

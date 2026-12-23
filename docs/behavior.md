@@ -46,7 +46,8 @@ Later command-specific checks and export file parsing may still report only a fi
 Production binds reviewed inventory search/properties and exports, Exposure Management tag and card reads, attack searches, attack exports, connector logs, platform tags and Exposure Response commands; offline tests use synthetic fixtures and a CA-verified loopback HTTPS fake through the internal construction seam.
 No flag or environment variable enables that seam in the CLI.
 
-Inventory and attack export creation, platform tag mutations and Exposure Response writes use the write coordinator and are read-only by default.
+Platform tag mutations and Exposure Response writes use the write coordinator and are read-only by default.
+Inventory and attack export creation use the same coordinator for preview, confirmation and the journal, without the write setting.
 It enforces immutable configured scope, redacted previews, exact confirmation, optional host approval, stale-state refusal and a durable private journal before a single authorized send.
 Unknown outcomes include an audit ID and read-back guidance and are never replayed.
 Named write commands register strict mutation definitions alongside transport bindings in the catalogue and call `createWriteCoordinator().run(operationId, input, options)`.
@@ -95,7 +96,8 @@ Full-text hints omit `--execute` and `--confirm`, so following a write's hint pr
 ## Inventory exports
 
 Use `export asset start` or `export finding start` to preview the filters, properties, format and compression for a tenant-side job.
-The selected file profile must configure `writes.allowWrites: true` and allow the exact `inventory-export-assets` or `inventory-export-findings` operation, including for previews.
+Export creation is a read: Tenable allows it to the Basic [16] role or the `EXPOSURE_MANAGEMENT.INVENTORY.INVENTORY.EXPORT` privilege, the same as export status and download.
+It needs no `writes.allowWrites` or `writes.operations` entry, works from environment profiles and runs under `TENABLE_AXI_READ_ONLY=true`; a 403 from Tenable is reported as `PERMISSION_DENIED`.
 Optional `--body-file` accepts strict documented query/filters JSON, or `-` for stdin, within 1 MiB.
 Query options use `--properties`, `--use-readable-name true|false`, `--max-chunk-file-size`, `--sort`, `--file-format JSON|CSV` and `--compress true|false`.
 Choose comma-separated `--properties` names from `asset properties` or `finding properties`; `id` maps to `asset_id` or `finding_id` respectively, while other names pass through unchanged.
@@ -178,7 +180,7 @@ Value wildcard search pairs `--with <text>` and `--with-filter category_name,val
 Unpaged assignment/filter collections retain unreturned selected fields in bounded redacted cursors without inventing server paging parameters.
 
 Platform tag writes require `writes.allowWrites: true` and the exact operation ID from the [ledger](design.md#complete-operation-ledger) in `writes.operations`, including for previews.
-They use the same preview, `--execute --confirm '<exact preview confirmation>'`, forced read-only override and private journal as export creation.
+They use the same preview, `--execute --confirm '<exact preview confirmation>'` and private journal as export creation, plus the forced read-only override.
 `tag value bulk-delete --ids-file <file>` consumes a JSON array of exact value UUIDs.
 `tag assignment add/remove --asset-ids-file <file> --tag-ids-file <file>` consumes two JSON UUID arrays, confirms both complete sets, and returns one asynchronous job without polling.
 Input files accept `-` for stdin, with only one stdin consumer and a 1 MiB bound per file.
@@ -208,12 +210,12 @@ Connector log denial explains Administrator or the documented connector-read pri
 Use `export attack-path start`, `export attack-technique start` or `export mitre-heatmap start` with a strict JSON `--body-file`, for example `{"file_format":"JSON"}`, using `"JSON"` or `"CSV"` and the operation's options from the [pinned specification](../specs/exposure-management.json).
 The body is limited to 1 MiB; `--body-file -` reads stdin.
 Export filter logical operators use lowercase `and`/`or`, including attack path exports.
-Select a configured profile with `--profile`; its `writes.allowWrites` must be true and `writes.operations` must include the exact operation ID (`apa-export-attack-path`, `apa-export-attack-technique` or `apa-export-mitre-heatmap`), even for previews.
-Environment profiles cannot enable writes, and `TENABLE_AXI_READ_ONLY=true` blocks all creation.
+Export creation is a read: Tenable allows it to the Basic [16] role or the `EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE` privilege, the same as attack export status and download.
+It needs no `writes.allowWrites` or `writes.operations` entry, works from environment profiles and runs under `TENABLE_AXI_READ_ONLY=true`; a 403 from Tenable is reported as `PERMISSION_DENIED`.
 Preview first, then pass `--execute --confirm '<exact-preview-confirmation>'` to create one job and return immediately by default.
 Add `--wait` to poll that returned job ID after confirmed creation within the same transport deadline and request budget, including creation and retries.
 Previews never poll; creation sends at most once, and unknown outcomes or wait timeouts never create replacement jobs.
-Exports require `EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE` and the corresponding upstream entitlement.
+Exports require the Basic [16] role or `EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE`, and the corresponding upstream entitlement.
 Use `export attack status --id <id>` for a single status read, or add `--wait` to poll within the shared deadline and request budgets.
 The shared [export wait rules](#inventory-exports) describe pending states, budget stops, exact job identity checks and partial failures, including retention of the created ID and audit ID when status fails.
 Use `export attack download --id <id> --output <new-file>` to download JSON or CSV, including gzip-encoded files, with format-aware secret redaction and atomic publication within the [download bounds](design.md#collections-jobs-and-bounded-reads).
