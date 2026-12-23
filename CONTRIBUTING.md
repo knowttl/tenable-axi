@@ -74,14 +74,20 @@ See [verification](#verification) for offline isolation and full-suite verificat
 The [capability map](docs/design.md#capability-map) defines planned v1 scope; the generated [inventory](inventory/capabilities.json) records every pinned operation's classification and does not enable execution.
 After catalogue changes, rebuild and run `corepack pnpm run docs:generate` to regenerate the command reference and skill.
 Tests and manual CLI checks use temporary HOME/XDG directories and synthetic fixtures, with no live tenant or real credentials.
-Pull requests and releases are validated locally; the hosted [release workflow](#releases) only builds and publishes.
+Pull requests are validated locally, and the hosted [release workflow](#releases) runs full validation again before it publishes.
 
 
 ## Releases
 
 Release-please owns versions, tags, release notes and changelog updates.
-The release workflow publishes only when release-please creates a release.
-It installs the frozen lockfile, builds and packs the tarball, and runs no tests, lint, spec or documentation checks.
+The release workflow publishes only when release-please creates a release, and only after `corepack pnpm run test:selective` passes on the release tag.
+Its `verify` job checks out the tag with read-only repository access, installs the frozen lockfile and runs full validation.
+The `publish` job needs `verify` to succeed, then builds and packs the tarball from the same tag.
 It publishes the packed tarball with npm provenance through OIDC trusted publishing, with no stored npm token.
+Pull requests and ordinary pushes run no hosted checks.
+
+If `verify` fails, nothing is published, and the release tag and GitHub release stay without an npm package.
+For a runner or network fault, re-run the failed jobs of that workflow run, which repeats `verify` and then `publish`.
+For a real defect, fix it on `main` and merge the next release-please pull request, which verifies and publishes the next version.
 Trusted publishing uses `knowttl/tenable-axi` and `.github/workflows/release-please.yml`.
 Live acceptance is separate from offline verification and requires explicit authorization.
