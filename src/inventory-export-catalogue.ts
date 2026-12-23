@@ -31,7 +31,7 @@ export const inventoryExportBindings: Readonly<Record<string, OperationBinding>>
   "inventory-export-download": { ...commonBinding, method: "GET", path: `${base}/{export_id}/download/{chunk_id}`, effect: "read", query: [], decoder: z.unknown(), responseMode: "file" },
 };
 export const inventoryExportMutations: Readonly<Record<string, MutationOperation>> = Object.fromEntries(["assets", "findings"].map((kind) => [
-  `inventory-export-${kind}`, { input: exportInput,
+  `inventory-export-${kind}`, { input: exportInput, vendorRead: true as const,
     prepare: (input: unknown) => ({ target: { kind: `inventory-${kind}-export`, payload: true as const }, request: exportInput.parse(input) }),
     effect: "Create one tenant-side inventory export job with the selected filters, properties, format and compression; no server dry run or idempotency guarantee",
     readBackHelp: [`Run tenable-axi export ${kind === "assets" ? "asset" : "finding"} jobs to reconcile creation; never replay an unknown outcome`],
@@ -41,7 +41,7 @@ const common = { config: "Config path; default platform path", profile: "Profile
 type Entry = { description: string; operationId: string; flags: Record<string, string>; defaultFields: string[]; examples: string[] };
 export const inventoryExportCatalogue: Record<string, Entry> = {};
 for (const kind of ["asset", "finding"]) {
-  inventoryExportCatalogue[`export ${kind} start`] = { description: `Preview or create an inventory ${kind} export job`, operationId: `inventory-export-${kind}s`,
+  inventoryExportCatalogue[`export ${kind} start`] = { description: `Preview or start one inventory ${kind} export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting`, operationId: `inventory-export-${kind}s`,
     flags: { ...common, "body-file": "Optional strict query/filters JSON file, '-' for stdin; maximum 1 MiB", properties: `Comma-separated names from ${kind} properties; id maps to ${kind}_id`, "use-readable-name": "true|false; API default true",
       "max-chunk-file-size": "5242880-104857600 bytes; API default 20971520", sort: "property:asc|desc", "file-format": "JSON|CSV; API default JSON", compress: "true|false; API default false",
       execute: "Create once; default preview", "dry-run": "Explicit preview; excludes --execute", confirm: "Exact confirmation from preview", "intent-id": "Unique execution intent for replay protection",

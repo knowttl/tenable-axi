@@ -26,7 +26,7 @@ export const attackExportInputs: Record<string, z.ZodType> = {
 export const attackExportCreated = z.object({ export_id: z.string().uuid() });
 export const attackExportStatus = z.object({ export_id: z.string().uuid(), status: z.enum(["QUEUED", "PROCESSING", "FINISHED", "ERROR", "CANCELLED"]),
   submitted_at: z.string().optional(), last_refreshed_at: z.string().optional() });
-const permissionHelp = "Attack exports require EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE; check the selected user's access and export entitlement";
+const permissionHelp = "Attack exports require Basic [16] or EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE. Check the selected user's access and export entitlement";
 const validationHelp = "Run tenable-axi export attack-path start --help; use the documented operation-specific JSON body";
 export const attackExportBindings: Readonly<Record<string, OperationBinding>> = Object.freeze({
   ...Object.fromEntries(Object.keys(attackExportInputs).map((operation) => [operation, { method: "POST", path: `/api/v1/export/${operation.slice(11)}`,
@@ -37,7 +37,7 @@ export const attackExportBindings: Readonly<Record<string, OperationBinding>> = 
     responseMode: "file", decoder: z.instanceof(Buffer), permissionHelp, validationHelp: "Run tenable-axi export attack download --id <id> --output <new-file>" },
 });
 export const attackExportMutations: Readonly<Record<string, MutationOperation>> = Object.freeze(Object.fromEntries(
-  Object.entries(attackExportInputs).map(([operation, input]) => [operation, { input,
+  Object.entries(attackExportInputs).map(([operation, input]) => [operation, { input, vendorRead: true as const,
     prepare: (body) => ({ target: { kind: "attack-export", payload: true }, request: { body } }),
     effect: "Create one tenant-side attack export job for the previewed filter and format scope; no server-side dry run or idempotency guarantee",
     readBackHelp: ["Inspect export attack status --id <known-export-id> before any new start; an interrupted create may have succeeded without returning its ID"],
@@ -52,7 +52,7 @@ const write = { "body-file": "Required strict operation-specific JSON file, at m
 export const attackExportCatalogue: Record<string, { description: string; operationId: string; flags: Record<string, string>;
   defaultFields: string[]; examples: string[]; evidence: string }> = {
   ...Object.fromEntries(["attack-path", "attack-technique", "mitre-heatmap"].map((kind) => [`export ${kind} start`, {
-    description: `Preview or start one ${kind} export; requires configured write scope and ATTACK_PATH.WRITE`, operationId: `apa-export-${kind}`,
+    description: `Preview or start one ${kind} export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting`, operationId: `apa-export-${kind}`,
     flags: { ...global, ...write }, defaultFields: ["id", "state"],
     examples: [`tenable-axi export ${kind} start --body-file export.json`, `tenable-axi export ${kind} start --body-file export.json --execute --confirm '<preview-confirmation>' --wait`], evidence: "specs/exposure-management.json",
   }])),

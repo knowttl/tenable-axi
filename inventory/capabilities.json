@@ -62,11 +62,11 @@
       "operationId": "apa-export-attack-path",
       "method": "POST",
       "path": "/api/v1/export/attack-path",
-      "disposition": "v1-write",
+      "disposition": "v1-read",
       "plannedCommands": [
         "export attack-path start"
       ],
-      "reason": "Creates a tenant-side export job; gated write.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T9"
     },
     {
@@ -74,11 +74,11 @@
       "operationId": "apa-export-attack-technique",
       "method": "POST",
       "path": "/api/v1/export/attack-technique",
-      "disposition": "v1-write",
+      "disposition": "v1-read",
       "plannedCommands": [
         "export attack-technique start"
       ],
-      "reason": "Creates a tenant-side export job; gated write.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T9"
     },
     {
@@ -86,11 +86,11 @@
       "operationId": "apa-export-mitre-heatmap",
       "method": "POST",
       "path": "/api/v1/export/mitre-heatmap",
-      "disposition": "v1-write",
+      "disposition": "v1-read",
       "plannedCommands": [
         "export mitre-heatmap start"
       ],
-      "reason": "Creates a tenant-side export job; gated write.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T9"
     },
     {
@@ -220,11 +220,11 @@
       "operationId": "inventory-export-assets",
       "method": "POST",
       "path": "/api/v1/t1/inventory/export/assets",
-      "disposition": "v1-write",
+      "disposition": "v1-read",
       "plannedCommands": [
         "export asset start"
       ],
-      "reason": "Creates a tenant-side export job; gated write.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T8"
     },
     {
@@ -232,11 +232,11 @@
       "operationId": "inventory-export-findings",
       "method": "POST",
       "path": "/api/v1/t1/inventory/export/findings",
-      "disposition": "v1-write",
+      "disposition": "v1-read",
       "plannedCommands": [
         "export finding start"
       ],
-      "reason": "Creates a tenant-side export job; gated write.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T8"
     },
     {

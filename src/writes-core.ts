@@ -20,6 +20,9 @@ export type MutationOperation = Readonly<{
   current?: (transport: Pick<Transport, "request">, input: unknown) => Promise<{ state: unknown; noop?: boolean }>;
   effect: string;
   readBackHelp: readonly string[];
+  // The vendor role that reads the result is enough to start it, so the
+  // write setting does not gate it. Preview, confirmation and the journal still apply.
+  vendorRead?: true;
 }>;
 export type MutationPreview = Readonly<{
   profile: string; operation: string; target: MutationTarget; effect: string;
@@ -49,7 +52,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const auditRecord = z.strictObject({
   kind: z.enum(["intent", "outcome"]), time: z.string().datetime(), auditId: z.string().uuid(),
   intentKey: z.string().regex(/^[a-f0-9]{64}$/), profile: z.string(), operation: z.string(),
-  target: z.string().regex(/^[a-f0-9]{64}$/), effect: z.literal("write"), status: z.number().int().min(100).max(599).optional(),
+  target: z.string().regex(/^[a-f0-9]{64}$/), effect: z.enum(["read", "write"]), status: z.number().int().min(100).max(599).optional(),
   result: z.enum(["SUCCESS", "FAILED", "NOT_SENT", "OUTCOME_UNKNOWN"]).optional(),
 }).superRefine((record, context) => {
   const validOutcome = record.result === "SUCCESS" ? record.status !== undefined && record.status >= 200 && record.status < 300
@@ -169,8 +172,10 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
         : target.payload !== true)) fail("VALIDATION_ERROR", "An exact mutation target is required", operation);
     if ("ids" in target) target.ids = [...new Set(target.ids)].sort();
     if (flags.execute && flags.dryRun) fail("VALIDATION_ERROR", "--execute and --dry-run are mutually exclusive", operation);
-    if (forced || store.readOnly() || !scope.allowWrites) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
-    if (!scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
+    if (!definition!.vendorRead) {
+      if (forced || store.readOnly() || !scope.allowWrites) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
+      if (!scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
+    }
     const connection = sender();
     const plan = connection.prepare(operation, request);
     const { effect: _effect, ...identity } = plan;
@@ -196,7 +201,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
     if (flags.intentId !== undefined && !flags.intentId.trim()) fail("VALIDATION_ERROR", "Intent ID must not be blank", operation);
     const auditId = randomUUID();
     const meta = { auditId, intentKey: digest(flags.intentId ?? auditId), profile: scope.profile, operation,
-      target: digest(canonical(confirmationTarget)), effect: "write" as const };
+      target: digest(canonical(confirmationTarget)), effect: definition!.vendorRead ? "read" as const : "write" as const };
     const append = (kind: "intent" | "outcome", result?: z.infer<typeof auditRecord>["result"], status?: number) => record({ ...meta, kind,
       time: new Date().toISOString(), ...(result === undefined ? {} : { result }), ...(status === undefined ? {} : { status }) });
     append("intent");

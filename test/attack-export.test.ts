@@ -21,14 +21,14 @@ function fixture(kind = "attack-path", body: unknown = { file_format: "JSON" }) 
   const start = ["export", kind, "start", "--body-file", bodyFile, "--profile", "example"];
   const status = ["export", "attack", "status", "--id", id];
   const download = ["export", "attack", "download", "--id", id, "--output", output];
-  async function run(args: string[], replies: (Reply | "disconnect" | "hang")[] = []) {
+  async function run(args: string[], replies: (Reply | "disconnect" | "hang")[] = [], readOnly = false) {
     const fake = fakeTransport(replies, transportBindings);
     let stdout = "";
     const previous = process.exitCode; process.exitCode = 0;
     try {
       await main(args, { credentials: { home: local.home, env: local.env }, stdout: { write: (chunk) => { stdout += chunk; } },
         transportFactory: () => fake.transport,
-        writeCoordinatorFactory: (options) => constructWriteCoordinator(options, { operations: mutationOperations, bindings: transportBindings,
+        writeCoordinatorFactory: (options) => constructWriteCoordinator(readOnly ? { ...options, readOnly: true } : options, { operations: mutationOperations, bindings: transportBindings,
           fetch: fake.fetch, credentials: { home: local.home, env: local.env } }),
       });
       return { code: process.exitCode, data: decode(stdout) as Record<string, unknown>, stdout, requests: fake.requests };
@@ -58,16 +58,35 @@ test.each(["attack-path", "attack-technique", "mitre-heatmap"])("%s creates one 
 });
 
 test.each([
-  { policy: { allowWrites: false, operations: [operation] }, forced: undefined, execute: false, code: "WRITES_DISABLED" },
-  { policy: { allowWrites: true, operations: [] }, forced: undefined, execute: false, code: "OPERATION_NOT_WRITABLE" },
-  { policy: { allowWrites: true, operations: [operation] }, forced: "true", execute: false, code: "WRITES_DISABLED" },
-  { policy: { allowWrites: true, operations: [operation] }, forced: undefined, execute: true, code: "CONFIRM_MISMATCH" },
-])("creation refuses $code before sending", async ({ policy, forced, execute, code }) => {
+  { policy: { allowWrites: false, operations: [] }, forced: undefined },
+  { policy: { allowWrites: true, operations: [] }, forced: undefined },
+  { policy: { allowWrites: false, operations: [] }, forced: "true" },
+])("creation is a read that previews and creates without the write setting: $policy, read-only $forced", async ({ policy, forced }) => {
   const f = fixture();
   f.config({ example: { writes: policy } }); f.env.TENABLE_AXI_READ_ONLY = forced;
-  const result = await f.run([...f.start, "--wait", ...(execute ? ["--execute", "--confirm", "wrong"] : [])]);
+  const preview = await f.run(f.start);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run", preview: { operation } }, requests: [] });
+  const created = await f.run([...f.start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ body: { export_id: id } }]);
+  expect(created).toMatchObject({ code: 0, data: { job: { id, state: "SUBMITTED" } } });
+  expect(created.requests).toHaveLength(1);
+  expect(created.requests[0]!.init.method).toBe("POST");
+  expect(f.journal()).toContain('"result":"SUCCESS"');
+});
+
+test("creation from an environment profile previews and creates", async () => {
+  const f = fixture();
+  const start = f.start.filter((word, index, all) => word !== "--profile" && all[index - 1] !== "--profile");
+  const preview = await f.run(start);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run", preview: { profile: "env" } } });
+  const created = await f.run([...start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ body: { export_id: id } }]);
+  expect(created).toMatchObject({ code: 0, data: { job: { id } } });
+});
+
+test("creation still refuses a mismatched confirmation before sending", async () => {
+  const f = fixture();
+  const result = await f.run([...f.start, "--wait", "--execute", "--confirm", "wrong"]);
   expect(result.code).toBe(1);
-  expect(result.data).toMatchObject({ error: { code } });
+  expect(result.data).toMatchObject({ error: { code: "CONFIRM_MISMATCH" } });
   expect(result.requests).toHaveLength(0);
   expect(existsSync(join(f.home, "state/tenable-axi/writes.log"))).toBe(false);
 });
@@ -384,4 +403,23 @@ test("gzip expansion beyond 128 MiB is rejected without a partial file", async (
   expect(result.code).toBe(1);
   expect(result.data).toMatchObject({ error: { code: "EXPORT_FILE_INVALID" } });
   expect(existsSync(f.output)).toBe(false);
+});
+
+test.each(["attack-path", "attack-technique", "mitre-heatmap"])("%s creation records effect read in the journal and passes a program's readOnly", async (kind) => {
+  const f = fixture(kind);
+  f.config({ example: { writes: { allowWrites: false, operations: [] } } });
+  const preview = await f.run(f.start, [], true);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run" } });
+  const created = await f.run([...f.start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ body: { export_id: id } }], true);
+  expect(created.code).toBe(0);
+  const records = f.journal().trim().split("\n").map((line) => JSON.parse(line) as { effect: string; kind: string });
+  expect(records.map((record) => [record.kind, record.effect])).toEqual([["intent", "read"], ["outcome", "read"]]);
+});
+
+test("a 403 on attack export creation names the Basic role and the privilege", async () => {
+  const f = fixture();
+  const preview = await f.run(f.start);
+  const denied = await f.run([...f.start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ status: 403, body: { error: "denied" } }]);
+  expect(denied.code).toBe(1);
+  expect(denied.stdout).toContain("Basic [16] or EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE");
 });

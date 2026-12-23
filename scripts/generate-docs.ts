@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogue, DESCRIPTION, SETUP_GUIDANCE } from "../dist/src/catalogue.js";
+import { commandEffectsDocument } from "../dist/src/command-effects.js";
 
 const root = new URL("../", import.meta.url);
 const check = process.argv.includes("--check");
@@ -97,14 +98,16 @@ Software has no stable ID or show command.
 
 The table above is read-only, including POST searches and waiting on an existing export.
 Export start commands accept \`--wait\` after \`--execute --confirm '<exact-preview-confirmation>'\`, sharing the creation deadline and request budget.
-Preview, configured operation scope and the durable journal remain required; previews never poll, creation sends at most once and unknown outcomes never start a replacement.
+Export start commands are reads: Tenable lets the role that reads an export start it, so they need no write setting and run under \`TENABLE_AXI_READ_ONLY\`.
+Preview, \`--execute\`, the exact \`--confirm\` and the durable journal remain required. Previews never poll, creation sends at most once and unknown outcomes never start a replacement.
 A failed status read after creation retains the created job and audit ID with \`complete: false\` and an error; reconcile that ID instead of creating again.
-Other remote reads: \`home\`, \`card show\`, \`tag properties\`, platform \`tag category/value list/show\`, \`tag assignment/exclusion/asset-filter list\`, \`initiative list/show\`, \`combination list/show/filters\`, \`export asset/finding jobs\`, \`export inventory status\` and \`doctor\`.
+Other remote reads: \`home\`, \`card show\`, \`tag properties\`, platform \`tag category/value list/show\`, \`tag assignment/exclusion/asset-filter list\`, \`initiative list/show\`, \`combination list/show/filters\`, \`export asset/finding jobs\`, \`export * start\`, \`export inventory status\` and \`doctor\`.
 \`doctor\` makes eight module probes without retries; use it for access diagnosis, not before each case.
 Local reads: \`auth status\`, \`profile list\`, \`config path\`, \`hook\`, help and version.
 Configured home reads up to five live cards; the optional hook reports local named-command write posture.
 
-Exclude all \`create/update/delete/bulk-delete\`, \`tag assignment add/remove\`, \`export * start\` and \`raw write\` commands from read allowlists.
+Exclude all \`create/update/delete/bulk-delete\`, \`tag assignment add/remove\` and \`raw write\` commands from read allowlists.
+\`command-effects.json\` in the package gives every command a read, write or local label.
 Named writes require a file profile's \`allowWrites\` and exact operation allowlist even for previews, followed by \`--execute\` and the exact preview \`--confirm\` string.
 \`raw write\` sends once immediately with no profile scope, preview, confirmation or journal.
 \`TENABLE_AXI_READ_ONLY=1\` or \`true\` forces read-only, including for \`raw write\`.
@@ -138,7 +141,7 @@ Exit 0 means success (still inspect completeness), 1 means operation/configurati
 | \`OPERATION_BLOCKED\` | Check the command's operation scope and write guards. |
 | \`OUTCOME_UNKNOWN\` | Read the target back before sending again and never replay the original request. Use the audit ID for named writes. |
 `;
-const outputs = new Map([["docs/commands.md", `${reference.trimEnd()}\n`], ["skills/tenable-axi/SKILL.md", skill]]);
+const outputs = new Map([["docs/commands.md", `${reference.trimEnd()}\n`], ["skills/tenable-axi/SKILL.md", skill], ["command-effects.json", commandEffectsDocument()]]);
 let stale = false;
 for (const [path, content] of outputs) {
   const url = new URL(path, root);

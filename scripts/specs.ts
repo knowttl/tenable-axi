@@ -68,7 +68,7 @@ for (const source of sources) {
 const inventory = inventorySchema.parse({ schemaVersion: 1, sources, operations });
 artifact("inventory/capabilities.json", `${JSON.stringify(inventory, null, 2)}\n`);
 const counts = Object.fromEntries(["v1-read", "v1-write", "blocked"].map((kind) => [kind, operations.filter((op) => op.disposition === kind).length]));
-if (operations.length !== 360 || counts["v1-read"] !== 31 || counts["v1-write"] !== 19 || counts.blocked !== 310) {
+if (operations.length !== 360 || counts["v1-read"] !== 36 || counts["v1-write"] !== 14 || counts.blocked !== 310) {
   throw new Error("Inventory differs from the accepted 360-operation scope");
 }
 console.log(`${generate ? "Generated" : "Verified"} pinned specs, declarations and ${operations.length} classifications: ${JSON.stringify(counts)}`);
