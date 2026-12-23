@@ -2,7 +2,6 @@ import { computeSessionStartHookUpdate, extractNpmShimScriptPath, type HookEntry
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { parse, stringify, type TomlTable } from "smol-toml";
 
 function portableHookCommand(execPath: string, name: string): string {
   const extensions = process.platform === "win32" ? ["", ...(process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
@@ -74,18 +73,6 @@ export function installHooks(execPath: string, scope: "user" | "project", onErro
       return `${JSON.stringify(next, null, 2)}\n`;
     });
   }
-  update(join(codexHome, "config.toml"), (current) => {
-    const config = parse(current, { integersAsBigInt: true });
-    const features = config.features ?? {};
-    if (typeof features !== "object" || features === null || Array.isArray(features) || features instanceof Date) {
-      throw new Error("Codex features must be a TOML table");
-    }
-    const table = features as TomlTable;
-    if (table.hooks === true) return current;
-    table.hooks = true;
-    config.features = table;
-    return stringify(config);
-  });
   const managedMarker = `axi-sdk-js managed opencode plugin: ${marker}`;
   update(join(openCodeDirectory, "plugins/axi-tenable-axi-hook.js"), (current) => {
     if (current && !current.includes(managedMarker)) throw new Error("refusing to overwrite unmanaged OpenCode plugin");

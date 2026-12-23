@@ -5,7 +5,6 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { decode } from "@toon-format/toon";
-import { parse as parseToml } from "smol-toml";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fakeHttpsTenable, syntheticKeys } from "./support/fake-tenable.js";
 
@@ -21,7 +20,7 @@ beforeAll(() => {
   version = metadata!.version;
   // Supply real dependency tarballs locally so npm installation needs no registry.
   const tarballs = [join(directory, metadata!.filename)];
-  for (const dependency of ["axi-sdk-js", "@toon-format/toon", "zod", "smol-toml"]) {
+  for (const dependency of ["axi-sdk-js", "@toon-format/toon", "zod"]) {
     // Break pnpm store hardlinks before repacking: npm extraction omits linked entries.
     const source = join(directory, "dependencies", dependency);
     cpSync(realpathSync(resolve("node_modules", dependency)), source, { recursive: true });
@@ -100,7 +99,7 @@ test("explicit setup installs executable hooks and preserves unrelated integrati
     const ambient = runInstalledHook(hook, fixture.home, fixture.env);
     expect(ambient.status, ambient.stderr).toBe(0);
     expect(decode(ambient.stdout)).toMatchObject({ status: "not configured" });
-    const paths = [settings, join(fixture.home, ".codex/hooks.json"), join(fixture.home, ".codex/config.toml"),
+    const paths = [settings, join(fixture.home, ".codex/hooks.json"),
       join(fixture.home, ".config/opencode/plugins/axi-tenable-axi-hook.js")];
     const before = paths.map((path) => ({ path, content: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs }));
     expect(fixture.run(["setup", "hooks"]).status).toBe(0);
@@ -111,7 +110,6 @@ test("explicit setup installs executable hooks and preserves unrelated integrati
     const codexAmbient = runInstalledHook(codexHooks[0], fixture.home, fixture.env);
     expect(codexAmbient.status, codexAmbient.stderr).toBe(0);
     expect(decode(codexAmbient.stdout)).toMatchObject({ status: "not configured" });
-    expect(parseToml(readFileSync(paths[2]!, "utf8"))).toMatchObject({ features: { hooks: true } });
   } finally { fixture.cleanup(); }
 });
 
@@ -136,7 +134,7 @@ test("setup repairs a stale hook path using the verified installed binary on PAT
   } finally { fixture.cleanup(); }
 });
 
-test("project setup confines integrations to the working directory and enables Codex user hooks", () => {
+test("project setup confines integrations to the working directory", () => {
   const fixture = hookFixture();
   const project = join(fixture.home, "project");
   try {
@@ -149,7 +147,6 @@ test("project setup confines integrations to the working directory and enables C
     expect(existsSync(join(project, ".codex/hooks.json"))).toBe(true);
     expect(existsSync(join(project, ".opencode/plugins/axi-tenable-axi-hook.js"))).toBe(true);
     expect(existsSync(join(fixture.home, ".claude/settings.json"))).toBe(false);
-    expect(parseToml(readFileSync(join(fixture.home, ".codex/config.toml"), "utf8"))).toMatchObject({ features: { hooks: true } });
   } finally { fixture.cleanup(); }
 });
 
@@ -179,7 +176,7 @@ test.each([
     const codexContext = runInstalledHook(codexSettings.hooks.SessionStart[0].hooks[0], project, env);
     expect(codexContext.status, codexContext.stderr).toBe(0);
     expect(decode(codexContext.stdout)).toMatchObject({ status: "not configured" });
-    expect(parseToml(readFileSync(config, "utf8"))).toEqual({ features: { hooks: true, other: true } });
+    expect(readFileSync(config, "utf8")).toBe("[features]\nhooks = false\nother = true\n");
     const openCodeContext = spawnSync(process.execPath, ["--input-type=module", "-e", `
       const plugins = await import(${JSON.stringify(pathToFileURL(join(fixture.home, plugin)).href)});
       const output = { system: [] };
@@ -292,41 +289,23 @@ test.each(["user", "project"])("%s Windows hooks supply executable Claude and Co
   } finally { fixture.cleanup(); }
 });
 
-test.each(["user", "project"].flatMap((scope) => [
-  "features.hooks = false\nfeatures.other = true",
-  '["features"]\n"hooks" = false\nother = true',
-  "['features']\n'hooks' = false\nother = true",
-  '"features"."hooks" = false\nfeatures.other = true',
-  "features = { hooks = false, other = true }",
-  "[features]\n# hooks = true\nhooks = false\nother = true",
-].map((features) => ({ scope, features }))))("$scope setup enables existing Codex hooks semantically: $features", ({ scope, features }) => {
+test.each([
+  ["missing", undefined],
+  ["existing", 'model = "example"\n[features]\nhooks = false\n'],
+  ["invalid", "[features\n"],
+])("setup never creates or edits Codex config.toml: %s", (_name, contents) => {
   const fixture = hookFixture();
   try {
-    mkdirSync(join(fixture.home, ".codex"));
     const path = join(fixture.home, ".codex/config.toml");
-    writeFileSync(path, `model = "synthetic-model"\nthreshold = 9007199254740993\n${features}\n[projects.synthetic-project]\ntrust_level = "trusted"\n`);
-    const result = fixture.run(["setup", "hooks", "--scope", scope]);
-    expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(parseToml(readFileSync(path, "utf8"), { integersAsBigInt: true })).toEqual({
-      model: "synthetic-model", threshold: 9007199254740993n,
-      features: { hooks: true, other: true }, projects: { "synthetic-project": { trust_level: "trusted" } },
-    });
-    const before = { content: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs };
-    expect(fixture.run(["setup", "hooks", "--scope", scope]).status).toBe(0);
-    expect({ content: readFileSync(path, "utf8"), modified: statSync(path).mtimeMs }).toEqual(before);
-  } finally { fixture.cleanup(); }
-});
-
-test.each(["features = false\n", "[features\n"])("setup leaves unusable Codex configuration unchanged: %j", (content) => {
-  const fixture = hookFixture();
-  try {
-    mkdirSync(join(fixture.home, ".codex"));
-    const path = join(fixture.home, ".codex/config.toml");
-    writeFileSync(path, content);
+    if (contents !== undefined) {
+      mkdirSync(join(fixture.home, ".codex"));
+      writeFileSync(path, contents);
+    }
     const result = fixture.run(["setup", "hooks"]);
-    expect(result.status).toBe(1);
-    expect(decode(result.stdout)).toMatchObject({ error: expect.anything() });
-    expect(readFileSync(path, "utf8")).toBe(content);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(existsSync(join(fixture.home, ".codex/hooks.json"))).toBe(true);
+    if (contents === undefined) expect(existsSync(path)).toBe(false);
+    else expect(readFileSync(path).equals(Buffer.from(contents))).toBe(true);
   } finally { fixture.cleanup(); }
 });
 
