@@ -411,7 +411,7 @@ Use SessionStart where supported and an equivalent managed plugin for OpenCode.
 Ordinary commands never install hooks.
 `scripts/generate-docs.ts` owns the installable investigation guide template, using the catalogue's description and setup guidance with static `npx -y @knowttl/tenable-axi` examples and no live state.
 Document hooks first and skill as complementary discovery; the [development checks](../CONTRIBUTING.md#development-and-testing) verify reference and skill freshness.
-See [release guidance](../CONTRIBUTING.md#releases) for release ownership, publication checks, and npm provenance.
+See [release guidance](../CONTRIBUTING.md#releases) for release ownership, the publication workflow, and npm provenance.
 
 ### artium-axi integration contract
 
