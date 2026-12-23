@@ -94,16 +94,16 @@ Investigate Tenable One exposure and run explicitly guarded writes.
 | `tenable-axi connector logs` | Read connector sync logs with sync identity, trigger, first FAILED stage and first ERROR summary (falling back to text); the API has no server paging parameters |
 | `tenable-axi doctor` | Check local security and read access to assets, findings, software, attack paths, attack techniques, initiatives, export jobs and connector logs without retries |
 | `tenable-axi export asset jobs` | List recent inventory asset export jobs |
-| `tenable-axi export asset start` | Preview or create an inventory asset export job |
+| `tenable-axi export asset start` | Preview or start one inventory asset export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting |
 | `tenable-axi export attack download` | Download an attack export to a new file, redacting JSON/CSV within 128 MiB |
 | `tenable-axi export attack status` | Read an attack export job; no polling by default |
-| `tenable-axi export attack-path start` | Preview or start one attack-path export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
-| `tenable-axi export attack-technique start` | Preview or start one attack-technique export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
+| `tenable-axi export attack-path start` | Preview or start one attack-path export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
+| `tenable-axi export attack-technique start` | Preview or start one attack-technique export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
 | `tenable-axi export finding jobs` | List recent inventory finding export jobs |
-| `tenable-axi export finding start` | Preview or create an inventory finding export job |
+| `tenable-axi export finding start` | Preview or start one inventory finding export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting |
 | `tenable-axi export inventory download` | Download one inventory chunk to a new redacted file |
 | `tenable-axi export inventory status` | Read one inventory export status; no polling by default |
-| `tenable-axi export mitre-heatmap start` | Preview or start one mitre-heatmap export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
+| `tenable-axi export mitre-heatmap start` | Preview or start one mitre-heatmap export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting |
 | `tenable-axi finding list` | Search findings |
 | `tenable-axi finding properties` | Discover finding properties and supported operators |
 | `tenable-axi finding show` | Find one finding by exact ID search |
@@ -578,7 +578,7 @@ tenable-axi export asset jobs --status FINISHED --limit 10
 
 ## export asset start
 
-Preview or create an inventory asset export job
+Preview or start one inventory asset export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting
 
 Operation: `inventory-export-assets`.
 
@@ -651,7 +651,7 @@ tenable-axi export attack status --id <id> --wait
 
 ## export attack-path start
 
-Preview or start one attack-path export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
+Preview or start one attack-path export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
 
 Operation: `apa-export-attack-path`.
 
@@ -675,7 +675,7 @@ tenable-axi export attack-path start --body-file export.json --execute --confirm
 
 ## export attack-technique start
 
-Preview or start one attack-technique export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
+Preview or start one attack-technique export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
 
 Operation: `apa-export-attack-technique`.
 
@@ -720,7 +720,7 @@ tenable-axi export finding jobs --status FINISHED --limit 10
 
 ## export finding start
 
-Preview or create an inventory finding export job
+Preview or start one inventory finding export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting
 
 Operation: `inventory-export-findings`.
 
@@ -794,7 +794,7 @@ tenable-axi export inventory status --id <id> --wait
 
 ## export mitre-heatmap start
 
-Preview or start one mitre-heatmap export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
+Preview or start one mitre-heatmap export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting
 
 Operation: `apa-export-mitre-heatmap`.
 

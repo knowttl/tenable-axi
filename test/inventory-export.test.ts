@@ -19,7 +19,7 @@ function fixture() {
   Object.assign(local.env, { TENABLE_AXI_ACCESS_KEY: syntheticKeys.accessKey, TENABLE_AXI_SECRET_KEY: syntheticKeys.secretKey });
   local.config({ example: { writes: { allowWrites: true, operations: ["inventory-export-assets", "inventory-export-findings"] } } });
   const credentials = { home: local.home, env: local.env };
-  async function run(args: string[], replies: (Reply | "disconnect" | "hang")[] = []) {
+  async function run(args: string[], replies: (Reply | "disconnect" | "hang")[] = [], readOnly = false) {
     const upstream = fakeTransport(replies, transportBindings);
     let stdout = "";
     const previous = process.exitCode;
@@ -27,7 +27,7 @@ function fixture() {
     try {
       await main(["export", ...args, "--profile", "example"], { credentials, stdout: { write: (chunk) => { stdout += chunk; } },
         transportFactory: () => upstream.transport,
-        writeCoordinatorFactory: (options) => constructWriteCoordinator(options, { credentials,
+        writeCoordinatorFactory: (options) => constructWriteCoordinator(readOnly ? { ...options, readOnly: true } : options, { credentials,
           operations: mutationOperations, bindings: transportBindings, fetch: upstream.fetch }),
       });
       return { code: process.exitCode, data: decode(stdout) as Record<string, any>, stdout, requests: upstream.requests };
@@ -410,4 +410,22 @@ test("encoded file bytes above the 128 MiB ceiling abort before publishing", asy
   expect(result.code).toBe(1);
   expect(result.data.error.code).toBe("BYTE_BUDGET_EXCEEDED");
   expect(existsSync(path)).toBe(false);
+});
+
+test.each(["asset", "finding"])("%s creation records effect read in the journal and passes a program's readOnly", async (kind) => {
+  const f = fixture();
+  f.config({ example: { writes: { allowWrites: false, operations: [] } } });
+  const preview = await f.run([kind, "start"], [], true);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run" } });
+  const created = await f.run([kind, "start", "--execute", "--confirm", preview.data.preview.confirm], [{ body: { export_id: id } }], true);
+  expect(created.code).toBe(0);
+  const records = readFileSync(join(f.home, "state/tenable-axi/writes.log"), "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line) as { effect: string; kind: string });
+  expect(records.map((record) => [record.kind, record.effect])).toEqual([["intent", "read"], ["outcome", "read"]]);
+});
+
+test.each(["asset", "finding"])("%s start help describes creation like the attack exports", async (kind) => {
+  const f = fixture();
+  const help = await f.run([kind, "start", "--help"]);
+  expect(help.stdout).toContain(`Preview or start one inventory ${kind} export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting`);
 });

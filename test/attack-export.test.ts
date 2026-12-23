@@ -21,14 +21,14 @@ function fixture(kind = "attack-path", body: unknown = { file_format: "JSON" }) 
   const start = ["export", kind, "start", "--body-file", bodyFile, "--profile", "example"];
   const status = ["export", "attack", "status", "--id", id];
   const download = ["export", "attack", "download", "--id", id, "--output", output];
-  async function run(args: string[], replies: (Reply | "disconnect" | "hang")[] = []) {
+  async function run(args: string[], replies: (Reply | "disconnect" | "hang")[] = [], readOnly = false) {
     const fake = fakeTransport(replies, transportBindings);
     let stdout = "";
     const previous = process.exitCode; process.exitCode = 0;
     try {
       await main(args, { credentials: { home: local.home, env: local.env }, stdout: { write: (chunk) => { stdout += chunk; } },
         transportFactory: () => fake.transport,
-        writeCoordinatorFactory: (options) => constructWriteCoordinator(options, { operations: mutationOperations, bindings: transportBindings,
+        writeCoordinatorFactory: (options) => constructWriteCoordinator(readOnly ? { ...options, readOnly: true } : options, { operations: mutationOperations, bindings: transportBindings,
           fetch: fake.fetch, credentials: { home: local.home, env: local.env } }),
       });
       return { code: process.exitCode, data: decode(stdout) as Record<string, unknown>, stdout, requests: fake.requests };
@@ -403,4 +403,23 @@ test("gzip expansion beyond 128 MiB is rejected without a partial file", async (
   expect(result.code).toBe(1);
   expect(result.data).toMatchObject({ error: { code: "EXPORT_FILE_INVALID" } });
   expect(existsSync(f.output)).toBe(false);
+});
+
+test.each(["attack-path", "attack-technique", "mitre-heatmap"])("%s creation records effect read in the journal and passes a program's readOnly", async (kind) => {
+  const f = fixture(kind);
+  f.config({ example: { writes: { allowWrites: false, operations: [] } } });
+  const preview = await f.run(f.start, [], true);
+  expect(preview).toMatchObject({ code: 0, data: { kind: "dry-run" } });
+  const created = await f.run([...f.start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ body: { export_id: id } }], true);
+  expect(created.code).toBe(0);
+  const records = f.journal().trim().split("\n").map((line) => JSON.parse(line) as { effect: string; kind: string });
+  expect(records.map((record) => [record.kind, record.effect])).toEqual([["intent", "read"], ["outcome", "read"]]);
+});
+
+test("a 403 on attack export creation names the Basic role and the privilege", async () => {
+  const f = fixture();
+  const preview = await f.run(f.start);
+  const denied = await f.run([...f.start, "--execute", "--confirm", (preview.data.preview as { confirm: string }).confirm], [{ status: 403, body: { error: "denied" } }]);
+  expect(denied.code).toBe(1);
+  expect(denied.stdout).toContain("Basic [16] or EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE");
 });

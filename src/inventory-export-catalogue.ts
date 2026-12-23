@@ -41,7 +41,7 @@ const common = { config: "Config path; default platform path", profile: "Profile
 type Entry = { description: string; operationId: string; flags: Record<string, string>; defaultFields: string[]; examples: string[] };
 export const inventoryExportCatalogue: Record<string, Entry> = {};
 for (const kind of ["asset", "finding"]) {
-  inventoryExportCatalogue[`export ${kind} start`] = { description: `Preview or create an inventory ${kind} export job`, operationId: `inventory-export-${kind}s`,
+  inventoryExportCatalogue[`export ${kind} start`] = { description: `Preview or start one inventory ${kind} export. A read that needs Basic [16] or INVENTORY.EXPORT, no write setting`, operationId: `inventory-export-${kind}s`,
     flags: { ...common, "body-file": "Optional strict query/filters JSON file, '-' for stdin; maximum 1 MiB", properties: `Comma-separated names from ${kind} properties; id maps to ${kind}_id`, "use-readable-name": "true|false; API default true",
       "max-chunk-file-size": "5242880-104857600 bytes; API default 20971520", sort: "property:asc|desc", "file-format": "JSON|CSV; API default JSON", compress: "true|false; API default false",
       execute: "Create once; default preview", "dry-run": "Explicit preview; excludes --execute", confirm: "Exact confirmation from preview", "intent-id": "Unique execution intent for replay protection",

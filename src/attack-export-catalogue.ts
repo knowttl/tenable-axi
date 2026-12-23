@@ -26,7 +26,7 @@ export const attackExportInputs: Record<string, z.ZodType> = {
 export const attackExportCreated = z.object({ export_id: z.string().uuid() });
 export const attackExportStatus = z.object({ export_id: z.string().uuid(), status: z.enum(["QUEUED", "PROCESSING", "FINISHED", "ERROR", "CANCELLED"]),
   submitted_at: z.string().optional(), last_refreshed_at: z.string().optional() });
-const permissionHelp = "Attack exports require EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE; check the selected user's access and export entitlement";
+const permissionHelp = "Attack exports require Basic [16] or EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE. Check the selected user's access and export entitlement";
 const validationHelp = "Run tenable-axi export attack-path start --help; use the documented operation-specific JSON body";
 export const attackExportBindings: Readonly<Record<string, OperationBinding>> = Object.freeze({
   ...Object.fromEntries(Object.keys(attackExportInputs).map((operation) => [operation, { method: "POST", path: `/api/v1/export/${operation.slice(11)}`,
@@ -52,7 +52,7 @@ const write = { "body-file": "Required strict operation-specific JSON file, at m
 export const attackExportCatalogue: Record<string, { description: string; operationId: string; flags: Record<string, string>;
   defaultFields: string[]; examples: string[]; evidence: string }> = {
   ...Object.fromEntries(["attack-path", "attack-technique", "mitre-heatmap"].map((kind) => [`export ${kind} start`, {
-    description: `Preview or start one ${kind} export; a read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting`, operationId: `apa-export-${kind}`,
+    description: `Preview or start one ${kind} export. A read that needs Basic [16] or ATTACK_PATH.WRITE, no write setting`, operationId: `apa-export-${kind}`,
     flags: { ...global, ...write }, defaultFields: ["id", "state"],
     examples: [`tenable-axi export ${kind} start --body-file export.json`, `tenable-axi export ${kind} start --body-file export.json --execute --confirm '<preview-confirmation>' --wait`], evidence: "specs/exposure-management.json",
   }])),

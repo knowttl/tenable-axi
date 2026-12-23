@@ -25,7 +25,7 @@ export function commandEffectsDocument(): string {
     tool: "tenable-axi",
     effects: { read: "Reads Tenable data or starts an export with the read role", write: "Can change Tenable state", local: "Makes no Tenable request" },
     commands: Object.keys(catalogue).sort((a, b) => a.localeCompare(b, "en")).map((command) => ({ command, effect: commandEffect(command),
-      ...(command.startsWith("export ") && command.endsWith(" start") ? { note: "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm" } : {}),
+      ...(command.startsWith("export ") && command.endsWith(" start") ? { note: "Creates a tenant-side export job with the read role. Keeps preview, --execute and --confirm" } : {}),
       ...(command.endsWith(" download") ? { note: "Saves a redacted file on the local host" } : {}) })),
   }, null, 2)}\n`;
 }

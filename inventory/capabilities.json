@@ -66,7 +66,7 @@
       "plannedCommands": [
         "export attack-path start"
       ],
-      "reason": "Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T9"
     },
     {
@@ -78,7 +78,7 @@
       "plannedCommands": [
         "export attack-technique start"
       ],
-      "reason": "Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T9"
     },
     {
@@ -90,7 +90,7 @@
       "plannedCommands": [
         "export mitre-heatmap start"
       ],
-      "reason": "Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T9"
     },
     {
@@ -224,7 +224,7 @@
       "plannedCommands": [
         "export asset start"
       ],
-      "reason": "Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T8"
     },
     {
@@ -236,7 +236,7 @@
       "plannedCommands": [
         "export finding start"
       ],
-      "reason": "Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting.",
+      "reason": "Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting.",
       "slice": "T8"
     },
     {

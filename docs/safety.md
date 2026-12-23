@@ -9,7 +9,7 @@ Only the exact origin `https://cloud.tenable.com` is supported.
 Named writes require a file profile with `writes.allowWrites: true` and exact operation IDs in `writes.operations`, including for previews.
 There is no environment allowlist gate.
 For example, allow only `initiatives-create` to preview or create initiatives.
-Export creation is a read and needs no write setting; see [inventory exports](behavior.md#inventory-exports).
+Export creation is a read and needs no write setting. See [inventory exports](behavior.md#inventory-exports).
 Run a named write without `--execute` to inspect its redacted preview.
 After reviewing the target and effect, repeat with `--execute --confirm '<exact preview confirmation>'`.
 `--dry-run` is explicit preview and excludes `--execute`.

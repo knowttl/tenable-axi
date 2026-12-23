@@ -86,7 +86,7 @@
     {
       "command": "export asset start",
       "effect": "read",
-      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+      "note": "Creates a tenant-side export job with the read role. Keeps preview, --execute and --confirm"
     },
     {
       "command": "export attack download",
@@ -100,12 +100,12 @@
     {
       "command": "export attack-path start",
       "effect": "read",
-      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+      "note": "Creates a tenant-side export job with the read role. Keeps preview, --execute and --confirm"
     },
     {
       "command": "export attack-technique start",
       "effect": "read",
-      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+      "note": "Creates a tenant-side export job with the read role. Keeps preview, --execute and --confirm"
     },
     {
       "command": "export finding jobs",
@@ -114,7 +114,7 @@
     {
       "command": "export finding start",
       "effect": "read",
-      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+      "note": "Creates a tenant-side export job with the read role. Keeps preview, --execute and --confirm"
     },
     {
       "command": "export inventory download",
@@ -128,7 +128,7 @@
     {
       "command": "export mitre-heatmap start",
       "effect": "read",
-      "note": "Creates a tenant-side export job with the read role; keeps preview, --execute and --confirm"
+      "note": "Creates a tenant-side export job with the read role. Keeps preview, --execute and --confirm"
     },
     {
       "command": "finding list",

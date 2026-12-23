@@ -431,7 +431,7 @@ Hosted callers share one service user's rate budget, so structured throttling mu
 ## Complete operation ledger
 
 Each row is identified by source, operation ID, and method/path.
-`v1-read` includes search POSTs, export creation and export status/downloads; `v1-write` always uses the coordinator and its write setting, and export creation uses the coordinator for preview and confirmation only.
+`v1-read` includes search POSTs, export creation and export status/downloads. `v1-write` always uses the coordinator and its write setting, and export creation uses the coordinator for preview and confirmation only.
 Reasons below are normative; planned commands do not claim current implementation.
 The ledger classifies named operations; validated raw routes follow the separate [raw API contract](behavior.md#raw-api).
 
@@ -442,9 +442,9 @@ The ledger classifies named operations; validated raw routes follow the separate
 | `apa-attack-paths-search` | `POST /api/v1/t1/apa/top-attack-paths/search` | v1-read | `attack-path list` | Approved investigation or supporting read. |
 | `apa-attack-techniques-search` | `POST /api/v1/t1/apa/top-attack-techniques/search` | v1-read | `attack-technique list` | Approved investigation or supporting read. |
 | `connectors-logs` | `GET /api/v1/t1/connectors/logs` | v1-read | `connector logs` | Approved investigation or supporting read. |
-| `apa-export-attack-path` | `POST /api/v1/export/attack-path` | v1-read | `export attack-path start` | Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting. |
-| `apa-export-attack-technique` | `POST /api/v1/export/attack-technique` | v1-read | `export attack-technique start` | Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting. |
-| `apa-export-mitre-heatmap` | `POST /api/v1/export/mitre-heatmap` | v1-read | `export mitre-heatmap start` | Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting. |
+| `apa-export-attack-path` | `POST /api/v1/export/attack-path` | v1-read | `export attack-path start` | Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting. |
+| `apa-export-attack-technique` | `POST /api/v1/export/attack-technique` | v1-read | `export attack-technique start` | Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting. |
+| `apa-export-mitre-heatmap` | `POST /api/v1/export/mitre-heatmap` | v1-read | `export mitre-heatmap start` | Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting. |
 | `apa-export-status` | `GET /api/v1/export/{export_id}/status` | v1-read | `export attack status` | Approved investigation or supporting read. |
 | `apa-export-download` | `GET /api/v1/export/{export_id}/download` | v1-read | `export attack download` | Approved investigation or supporting read. |
 | `exposure-view-cards-search` | `GET /api/v1/t1/exposure-view/cards` | v1-read | `card list` | Approved investigation or supporting read. |
@@ -455,8 +455,8 @@ The ledger classifies named operations; validated raw routes follow the separate
 | `inventory-asset-properties-list` | `GET /api/v1/t1/inventory/assets/properties` | v1-read | `asset properties` | Approved investigation or supporting read. |
 | `inventory-finding-properties-list` | `GET /api/v1/t1/inventory/findings/properties` | v1-read | `finding properties` | Approved investigation or supporting read. |
 | `inventory-software-properties-list` | `GET /api/v1/t1/inventory/software/properties` | v1-read | `software properties` | Approved investigation or supporting read. |
-| `inventory-export-assets` | `POST /api/v1/t1/inventory/export/assets` | v1-read | `export asset start` | Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting. |
-| `inventory-export-findings` | `POST /api/v1/t1/inventory/export/findings` | v1-read | `export finding start` | Creates a tenant-side export job with the read role; keeps preview and confirmation without the write setting. |
+| `inventory-export-assets` | `POST /api/v1/t1/inventory/export/assets` | v1-read | `export asset start` | Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting. |
+| `inventory-export-findings` | `POST /api/v1/t1/inventory/export/findings` | v1-read | `export finding start` | Creates a tenant-side export job with the read role. Keeps preview and confirmation without the write setting. |
 | `inventory-export-assets-jobs` | `GET /api/v1/t1/inventory/export/assets/status` | v1-read | `export asset jobs` | Approved investigation or supporting read. |
 | `inventory-export-findings-jobs` | `GET /api/v1/t1/inventory/export/findings/status` | v1-read | `export finding jobs` | Approved investigation or supporting read. |
 | `inventory-export-status` | `GET /api/v1/t1/inventory/export/{export_id}/status` | v1-read | `export inventory status` | Approved investigation or supporting read. |
