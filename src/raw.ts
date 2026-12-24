@@ -20,9 +20,9 @@ const segments = (path: string) => path.split("/").filter(Boolean)
   .map((segment) => segment.split(".")[0]!.toLowerCase().replace(/^0+(?=\d+$)/, ""));
 // Routes that create or show API keys. The tool's own keys are never shown or replaced.
 function keyRoute(path: string): "own" | "user" | "vendor" | undefined {
-  const [first, second, third, fourth] = segments(path);
+  const [first, second, third] = segments(path);
   if (first === "session" && second === "keys") return "own";
-  if (first === "users" && second && third === "keys" && fourth === undefined) return ["me", "current"].includes(second) ? "own" : "user";
+  if (first === "users" && second && third === "keys") return ["me", "current"].includes(second) ? "own" : "user";
   if (first === "scanners" && second && third === "key") return "vendor";
   if (first === "sensors" && second && third === "linking-key") return "vendor";
   return undefined;
@@ -42,8 +42,8 @@ const WHITE_SPACE = [0x20, 0x09, 0x0a, 0x0d];
 // While secrets are hidden, an answer that opens a JSON object or array, after
 // an optional byte order mark, is collected and has its secret fields hidden
 // like any other answer, with the notice on standard error so the JSON stays
-// parseable. Each line of NDJSON is hidden the same way, and other text that
-// opens like JSON gets the text rules. Any other answer streams.
+// parseable. Each JSON line of NDJSON is hidden the same way, and the text
+// between them gets the text rules. Any other answer streams.
 function screen(output: Output, notice: (line: string) => void, redactor: SecretRedactor, hide: boolean) {
   const chunks: Uint8Array[] = [];
   const scrub = redactor.stream();
@@ -63,6 +63,21 @@ function screen(output: Output, notice: (line: string) => void, redactor: Secret
     const { value, hidden } = redactor.finish(redactor.payload(parsed));
     // Unchanged values keep their exact text.
     return { text: JSON.stringify(value) === JSON.stringify(parsed) ? text : JSON.stringify(value), hidden };
+  };
+  const hideLines = (text: string) => {
+    const parts: { text: string; hidden: boolean }[] = [];
+    let other: string[] = [];
+    const closeOther = () => { if (other.length) parts.push(hideText(other.join("\n"))); other = []; };
+    for (const line of text.split("\n")) {
+      const body = line.replace(/\r$/, "");
+      let done: { text: string; hidden: boolean } | undefined;
+      if (/^\s*[[{]/.test(body)) try { done = hideJson(body); } catch { /* not a JSON line */ }
+      if (!done) { other.push(line); continue; }
+      closeOther();
+      parts.push({ text: done.text + line.slice(body.length), hidden: done.hidden });
+    }
+    closeOther();
+    return { text: parts.map((part) => part.text).join("\n"), hidden: parts.some((part) => part.hidden) };
   };
   return {
     rawOutput: async (contentType: string | null, abort: AbortSignal) => {
@@ -102,17 +117,7 @@ function screen(output: Output, notice: (line: string) => void, redactor: Secret
         if (rest.byteLength) await output(rest, type, signal);
       }); }
       let result: { text: string; hidden: boolean };
-      try { result = hideJson(text); } catch {
-        try {
-          const lines = text.split("\n").map((line) => {
-            const body = line.replace(/\r$/, "");
-            if (!body.trim()) return { text: line, hidden: false };
-            const done = hideJson(body);
-            return { text: done.text + line.slice(body.length), hidden: done.hidden };
-          });
-          result = { text: lines.map((line) => line.text).join("\n"), hidden: lines.some((line) => line.hidden) };
-        } catch { result = hideText(text); }
-      }
+      try { result = hideJson(text); } catch { result = hideLines(text); }
       await output(result.text === text ? bytes : Buffer.from(bom + result.text), type, signal);
       if (result.hidden) notice(SHOW_SECRETS_HINT);
     },

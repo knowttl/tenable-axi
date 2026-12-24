@@ -4,11 +4,13 @@ export const SHOW_SECRETS_HINT = "Secret values Tenable returned are shown as **
 
 const VENDOR_FIELD = /^(?:password|passwd|pass[_-]?phrase|secret|access[_-]?key|secret[_-]?key|x-apikeys|api[_-]?key|scanner[_-]?key|linking[_-]?key|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|authorization|private[_-]?key|accountkey|sas[_-]?token)$/i;
 const CLIENT_ID_FIELD = /^client[_-]?id$/i;
-// A bare `key` is a secret only in a scanner or linking key object.
-const KEY_CONTEXT = /scanner|linking/i;
+// A bare `key` is a secret only in a scanner object, which Tenable always gives
+// a `linked` field, or directly under a scanner or linking key name.
+const KEY_PARENT = /^(?:scanners?|linking(?:[_-]?keys?)?)$/i;
+const KEY_SIBLING = /^(?:linked|(?:scanner|sensor)[_-]?(?:id|uuid))$/i;
 // Secrets inside text and URLs. Each pattern starts at a literal, so every scan is linear.
 const TEXT_SECRETS: readonly RegExp[] = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi,
-  /(\b(?:access_|id_|refresh_|auth_)?token=)[^&\s#;]+/gi, /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
+  /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi, /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
 
 // Vendor text such as an error reason, with private key blocks, JWTs and secrets in text hidden.
 export function redactSecretText(text: string, marker = REDACTED): string {
@@ -114,12 +116,12 @@ export class SecretRedactor {
     const hide = options.hide === true || !this.showSecrets, marker = options.hide ? REDACTED : this.hidden;
     const walk = (child: unknown, parent?: string): unknown => {
       if (typeof child === "string") return hide ? redactSecretText(this.text(child), marker) : redactJwts(redactPrivateKeys(this.text(child)));
-      if (Array.isArray(child)) return child.map((item) => walk(item));
+      if (Array.isArray(child)) return child.map((item) => walk(item, parent));
       if (!child || typeof child !== "object" || json.isRawJSON(child)) return child;
       const entries = Object.entries(child);
       const holdsValue = (item: unknown) => item !== null && typeof item !== "boolean" && typeof item !== "number";
       const paired = entries.some(([key, item]) => VENDOR_FIELD.test(key) && holdsValue(item));
-      const keyed = KEY_CONTEXT.test(parent ?? "") || entries.some(([key]) => key !== "key" && KEY_CONTEXT.test(key));
+      const keyed = KEY_PARENT.test(parent ?? "") || entries.some(([key]) => KEY_SIBLING.test(key));
       const secret = (key: string, item: unknown) => VENDOR_FIELD.test(key) && this.present(item)
         || key === "tokens" && Array.isArray(item) && item.length > 0 && item.every((token) => typeof token === "string")
         || key === "key" && keyed && this.present(item) || paired && CLIENT_ID_FIELD.test(key) && this.present(item);
@@ -201,6 +203,8 @@ export class SecretRedactor {
   }
 
   unseal(value: unknown, hidden: readonly (readonly (string | number)[])[] = []): unknown {
+    // With the switch on now, a value an earlier run hid stays the placeholder, without a notice.
+    if (this.showSecrets) return value;
     const copy = structuredClone(value);
     for (const path of hidden) {
       let parent: unknown = copy;

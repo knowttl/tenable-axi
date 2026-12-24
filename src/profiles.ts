@@ -131,7 +131,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
         return invalid("Incomplete or invalid env profile; set both credential sources and use the allowed origin");
       }
       return { origin: ORIGIN, accessKey: { env: "TENABLE_AXI_ACCESS_KEY" }, secretKey: { env: "TENABLE_AXI_SECRET_KEY" },
-        ...(envBoolean(SHOW_SECRETS_ENV, env) ? { showSecrets: true } : {}), name: "env", source: "env-profile" };
+        ...(env[SHOW_SECRETS_ENV] === undefined ? {} : { showSecrets: envBoolean(SHOW_SECRETS_ENV, env) }), name: "env", source: "env-profile" };
     }
     const names = Object.keys(config.profiles);
     const name = selected ?? config.defaultProfile ?? (names.length === 1 ? names[0] : undefined);

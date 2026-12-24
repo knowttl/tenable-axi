@@ -65,6 +65,7 @@ test.each([
   ["hosted, showSecrets false", { showSecrets: false }, { TENABLE_AXI_HOSTED: "1" }, hidden, true, "WRITES_DISABLED"],
   ["hosted, showSecrets true", { showSecrets: true }, { TENABLE_AXI_HOSTED: "1" }, secretAnswer, false, "WRITES_DISABLED"],
   ["hosted environment profile", undefined, { TENABLE_AXI_HOSTED: "1" }, secretAnswer, false, "WRITES_DISABLED"],
+  ["hosted environment profile, switch false", undefined, { TENABLE_AXI_HOSTED: "1", TENABLE_AXI_SHOW_SECRETS: "false" }, hidden, true, "WRITES_DISABLED"],
 ])("%s keeps main's raw answer and named write rule", async (_, profile, env, bytes, notice, write) => {
   const f = fixture(profile && { accessKey: { env: "TENABLE_AXI_ACCESS_KEY" }, secretKey: { env: "TENABLE_AXI_SECRET_KEY" }, ...profile }, env);
   const answer = await raw(f);
@@ -85,7 +86,7 @@ test("named output keeps hiding vendor secrets in a hosted run without the setti
 });
 
 test.each([
-  "/session/keys/", "/session/keys.json", "/SESSION/Keys", "/users/me/keys/", "/users/current/keys.json", "/users/007/keys",
+  "/session/keys/", "/session/keys.json", "/SESSION/Keys", "/users/me/keys/", "/users/current/keys.json", "/users/007/keys", "/users/7/keys/.json",
 ])("refuses the tool's own key route %s with the switch off and on", async (path) => {
   for (const showSecrets of [false, true]) {
     const f = fixture({ accessKey: { env: "TENABLE_AXI_ACCESS_KEY" }, secretKey: { env: "TENABLE_AXI_SECRET_KEY" }, showSecrets });
@@ -148,6 +149,9 @@ test("hides each line of NDJSON and runs the text rules over other text that ope
   const lines = await raw(fixture(open), `${secretAnswer}\n{"id":2}\n`);
   expect(lines.bytes.toString()).toBe(`${hidden}\n{"id":2}\n`);
   expect(lines.stderr).toContain(SHOW_SECRETS_HINT);
+  const mixed = await raw(fixture(open), `${secretAnswer}\r\n{not json} ?sig=synthetic-signature\n-----BEGIN PRIVATE KEY-----\nc3ludGhldGlj\n-----END PRIVATE KEY-----\n${secretAnswer}`);
+  expect(mixed.bytes.toString()).toBe(`${hidden}\r\n{not json} ?sig=${REDACTED}\n${REDACTED}\n${hidden}`);
+  expect(mixed.stderr).toContain(SHOW_SECRETS_HINT);
   const text = await raw(fixture(open), "{not json} https://blob.invalid/?sv=1&sig=synthetic-signature#part");
   expect(text.bytes.toString()).toBe(`{not json} https://blob.invalid/?sv=1&sig=${REDACTED}#part`);
 });
@@ -176,6 +180,8 @@ test.each([
     passwd: "v9", passphrase: "v10", tokens: ["v11", "v12"], name: "kept" },
   { scanner_key: REDACTED, linking_key: REDACTED, "linking-key": REDACTED, api_key: REDACTED, apiKey: REDACTED, bearer_token: REDACTED, id_token: REDACTED,
     auth_token: REDACTED, passwd: REDACTED, passphrase: REDACTED, tokens: REDACTED, name: "kept" }],
+  [{ scanners: [{ id: 1, linked: 1, key: "v1" }, { id: 2, key: "v2" }], next: { linked: 0, key: "v3" }, scanner_summary: { key: "kept" }, scanner_count: 1, key: "kept" },
+    { scanners: [{ id: 1, linked: 1, key: REDACTED }, { id: 2, key: REDACTED }], next: { linked: 0, key: REDACTED }, scanner_summary: { key: "kept" }, scanner_count: 1, key: "kept" }],
   [{ scanner: { id: 1, key: "v1" }, other: { key: "kept" }, linking: { key: "v2" } }, { scanner: { id: 1, key: REDACTED }, other: { key: "kept" }, linking: { key: REDACTED } }],
   [{ credentials: { username: "kept", password: "v1" } }, { credentials: { username: "kept", password: REDACTED } }],
   [{ client_id: "v1", client_secret: "" }, { client_id: REDACTED, client_secret: "" }],
@@ -212,4 +218,6 @@ test("a cursor holds no internal mark and a resumed run still shows hidden value
   expect(JSON.stringify(sealed.value)).toBe(`[{"id":1,"password":"${REDACTED}"}]`);
   expect(second.finish(second.unseal(sealed.value, sealed.hidden))).toEqual({ value: [{ id: 1, password: REDACTED }], hidden: true });
   expect(second.finish(second.unseal([{ id: 1, password: REDACTED }], []))).toMatchObject({ hidden: false });
+  second.showSecrets = true;
+  expect(second.finish(second.unseal(sealed.value, sealed.hidden))).toMatchObject({ hidden: false });
 });
