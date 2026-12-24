@@ -157,7 +157,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
       values[field] = value;
     }
     // Mirror the sink's exact header spacing for redaction only; never send it here.
-    redactor.add(`accessKey=${values.accessKey}; secretKey=${values.secretKey}`);
+    redactor.addCredential(`accessKey=${values.accessKey}; secretKey=${values.secretKey}`);
     return values;
   }
   function status(explicit?: string, flag?: string) {

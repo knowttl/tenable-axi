@@ -63,15 +63,16 @@ test("hides secrets in output and error text in linear time on adversarial input
   }
 });
 
-test("never sorts the registered secrets", () => {
+test("sorts the registered secrets once per change, not on every call", () => {
   const redactor = new SecretRedactor();
   for (let i = 0; i < 100; i++) redactor.add(`synthetic-registered-secret-${i}`);
   redactor.text("warm");
   const sort = vi.spyOn(Array.prototype, "sort");
   for (let i = 0; i < 100; i++) redactor.text("ordinary text");
+  expect(sort).not.toHaveBeenCalled();
   redactor.add("synthetic-added-later");
   redactor.text("ordinary text");
-  expect(sort).not.toHaveBeenCalled();
+  expect(sort).toHaveBeenCalledTimes(2);
   sort.mockRestore();
 });
 

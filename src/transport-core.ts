@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
-import { credentialForms, plainForms, redactErrorText } from "./redact.js";
+import { credentialForms, longestFirst, plainForms, redactErrorText } from "./redact.js";
 
 export const TENABLE_ORIGIN = "https://cloud.tenable.com";
 export type ApiKeys = Readonly<{ accessKey: string; secretKey: string }>;
@@ -82,7 +82,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
     fail("CONFIG_INVALID", "API keys must be nonempty and contain no header delimiters or control characters");
   }
   const header = `accessKey=${accessKey}; secretKey=${secretKey}`;
-  const own = { all: [accessKey, secretKey, header].flatMap(credentialForms), first: [accessKey, secretKey, header].flatMap(plainForms) };
+  const own = { all: longestFirst([accessKey, secretKey, header].flatMap(credentialForms)), first: longestFirst([accessKey, secretKey, header].flatMap(plainForms)) };
   const redact = (text: string): string => redactErrorText(text, own);
   // Snapshot caller-owned bindings and keys before the first asynchronous send.
   const bindings = Object.fromEntries(Object.entries(dependencies.bindings).map(([id, binding]) =>

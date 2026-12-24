@@ -3,11 +3,13 @@ import { join } from "node:path";
 import { decode } from "@toon-format/toon";
 import { afterEach, expect, test, vi } from "vitest";
 import { main } from "../src/cli.js";
-import { plainForms, REDACTED, redactErrorText, redactSecretText, SecretRedactor } from "../src/redact.js";
+import { credentialStore } from "../src/profiles.js";
+import { credentialForms, plainForms, REDACTED, redactErrorText, redactSecretText, SecretRedactor } from "../src/redact.js";
+import { constructTransport, TransportError } from "../src/transport-core.js";
 import { fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
 
-// A hosted run without a showSecrets setting prints no vendor value that 0.1 hid.
+// A hosted run without a showSecrets setting prints no vendor value that 0.1 or 0.2.2 hid.
 const locals: ReturnType<typeof localFixture>[] = [];
 afterEach(() => { for (const local of locals.splice(0)) local.cleanup(); vi.unstubAllGlobals(); });
 
@@ -51,6 +53,30 @@ test("hides a private key with a line break in its header in the error of a part
   expect(result.data.error.message).toBe("?sig=[REDACTED] end");
 });
 
+test("hides a value after the tool's own header in a URL fragment in a hosted answer", async () => {
+  const text = `https://files.invalid/?sig=AAAA#accessKey=${syntheticKeys.accessKey}; secretKey=${syntheticKeys.secretKey}password=CANARYHEADER`;
+  const result = await fixture().run(["asset", "list", "--fields", "id,custom_meta"], [assets(text)]);
+  expect(result.data.assets[0].custom_meta).toBe(`https://files.invalid/?sig=${REDACTED}`);
+});
+
+test.each([
+  ["-----BEGIN RSA\nPRIVATE KEY-----CANARY ?sig=token=\nBB-----END PRIVATE KEY----- end", "[REDACTED] end"],
+  ["?sig=AAAA#X-ApiKeys: b\nCANARY", "?sig=[REDACTED]"],
+])("hides what appears once line breaks become spaces in the hosted doctor error %j", async (message, shown) => {
+  const result = await fixture().run(["doctor"], Array.from({ length: 12 }, () => ({ status: 400, body: { message } })));
+  expect(result.stdout).toContain(shown);
+  expect(result.stdout).not.toContain("CANARY");
+});
+
+test("keeps the key name after two of the tool's own keys that overlap, and hides every place of both", () => {
+  const redactor = new SecretRedactor();
+  redactor.addCredential("a-a-a");
+  redactor.addCredential("a-a");
+  const shown = redactor.finish(redactor.payload("a-a-a-access_token=CANARY x-a-a-a-a end")).value;
+  expect(shown).not.toContain("CANARY");
+  expect(shown).toMatch(/^\*\*\*redacted\*\*\*ccess_token=\*\*\*redacted\*\*\* x-\*\*\*redacted\*\*\* end$/);
+});
+
 test("hides a dotted run to its end when a JWT starts inside it", () => {
   expect(redactSecretText("eyJa.eyJb.--.CANARY end")).toBe(`${REDACTED} end`);
 });
@@ -68,16 +94,46 @@ test("prints no error text past the place where 0.1 cut it", () => {
   expect(redactErrorText(`password=${"a".repeat(2000)} ${"b".repeat(2000)}`, own)).toBe(`[REDACTED] ${"b".repeat(989)}`);
 });
 
-// 0.1 as it was: each rule replaced text before the next one ran.
-const key = "synthetic?key/0001";
-const replaceKey = (text: string, marker: string) => plainForms(key).sort((a, b) => b.length - a.length).reduce((result, form) => result.split(form).join(marker), text);
-const firstOutput = (text: string) => replaceKey(text, REDACTED)
-  .replace(/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g, REDACTED)
-  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)
-  .replace(/(\bAccountKey=)[^;\s]+/gi, `$1${REDACTED}`).replace(/([?&]sig=)[^&\s]+/gi, `$1${REDACTED}`);
-const firstError = (text: string) => replaceKey(text, "[REDACTED]")
-  .replace(/(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi, "[REDACTED]")
-  .replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
+// 0.1 and 0.2.2 as they were: each rule replaced text before the next one ran.
+const PAIRS = [["synthetic?key/0001", "synthetic-secret-0002"], ["a-a-a", "a-a"], ["n-t-n-t-n", "t-n-t"]] as const;
+const headerOf = ([accessKey, secretKey]: readonly [string, string]) => `accessKey=${accessKey}; secretKey=${secretKey}`;
+type Forms = (secret: string) => string[];
+const replaceKeys = (text: string, pair: readonly [string, string], forms: Forms, marker: string) => [...pair, headerOf(pair)].flatMap(forms)
+  .sort((a, b) => b.length - a.length).reduce((result, form) => result.split(form).join(marker), text);
+const PRIVATE_KEYS = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g;
+const ERROR_SECRETS = /(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi;
+const cutError = (text: string) => text.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
+const SECOND_PATTERNS = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi, /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi,
+  /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
+const secondText = (text: string, marker: string) => SECOND_PATTERNS.reduce((result, pattern) => result.replace(pattern, `$1${marker}`),
+  text.replace(PRIVATE_KEYS, REDACTED).replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, REDACTED));
+const VERSIONS = {
+  "0.1": {
+    output: (text: string, pair: readonly [string, string]) => replaceKeys(text, pair, plainForms, REDACTED).replace(PRIVATE_KEYS, REDACTED)
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)
+      .replace(/(\bAccountKey=)[^;\s]+/gi, `$1${REDACTED}`).replace(/([?&]sig=)[^&\s]+/gi, `$1${REDACTED}`),
+    error: (text: string, pair: readonly [string, string]) => cutError(replaceKeys(text, pair, plainForms, "[REDACTED]").replace(ERROR_SECRETS, "[REDACTED]")),
+  },
+  "0.2.2": {
+    output: (text: string, pair: readonly [string, string]) => secondText(replaceKeys(text, pair, credentialForms, REDACTED), REDACTED),
+    error: (text: string, pair: readonly [string, string]) => cutError(secondText(replaceKeys(text, pair, credentialForms, "[REDACTED]"), "[REDACTED]").replace(ERROR_SECRETS, "[REDACTED]")),
+  },
+};
+
+// The registry and the error path as the tool sets them up.
+function tool([accessKey, secretKey]: readonly [string, string]) {
+  const store = credentialStore({ home: "/nonexistent", env: { TENABLE_AXI_ACCESS_KEY: accessKey, TENABLE_AXI_SECRET_KEY: secretKey, TENABLE_AXI_HOSTED: "1" } });
+  const keys = store.credentials(store.select(store.load().config));
+  return {
+    output: (text: string) => store.redactor.finish(store.redactor.payload(text) as string).value,
+    async error(message: string): Promise<string> {
+      const transport = constructTransport({ keys }, { bindings: {}, fetch: async () => new Response(JSON.stringify({ message }), { status: 400 }) });
+      try { await transport.request("raw-get", { raw: { method: "GET", path: "/example" } }); }
+      catch (error) { if (error instanceof TransportError) return error.message; throw error; }
+      throw new Error("The request must fail");
+    },
+  };
+}
 
 function mulberry32(seed: number) {
   return () => {
@@ -87,40 +143,41 @@ function mulberry32(seed: number) {
     return ((mixed ^ mixed >>> 14) >>> 0) / 4294967296;
   };
 }
-const NAMES = ["password", "access_token", "Token", "accessKey", "api_key", "Authorization", "AccountKey", "sig", "note"];
-const SEPARATORS = ["=", ":", ": ", " = ", "\": \"", "='", "=\n"];
+const NAMES = ["password", "access_token", "Token", "accessKey", "api_key", "Authorization", "AccountKey", "sig", "X-ApiKeys", "note"];
+const SEPARATORS = ["=", ":", ": ", " = ", "\": \"", "='", "=\n", ":\n"];
 const PARTS = ["?sig=", "&SIG=", "AccountKey=", "Authorization: Bearer ", "X-ApiKeys: ", "https://files.invalid/x?a=1&sig=", "#password=", "#", "&", ";", ",", " ", "\n", "/", "\"", "'", "}", "{\"token\":\"",
-  "-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA\nPRIVATE KEY-----", "-----END PRIVATE KEY-----", "eyJa.b.", "eyJa.eyJb.", ".--", REDACTED, "[REDACTED]", "AAAA", key, encodeURIComponent(key), "x".repeat(985)];
+  "-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA\nPRIVATE KEY-----", "-----END PRIVATE KEY-----", "eyJa.b.", "eyJa.eyJb.", ".--", REDACTED, "[REDACTED]", "AAAA", "x".repeat(985)];
 
-test("hides every generated value that the rules of 0.1 hid, in output, in errors and in errors inside results", () => {
+test.each(Object.entries(VERSIONS))("hides every generated value that %s hid, in output, in errors and in errors inside results", async (version, before) => {
   const next = mulberry32(20261224), pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
-  const redactor = new SecretRedactor();
-  redactor.addCredential(key);
-  const own = { all: plainForms(key), first: plainForms(key) };
-  const output = (text: string) => redactor.finish(redactor.payload(text) as string).value;
-  const error = (text: string) => redactErrorText(text, own);
-  const paths = [[firstOutput, output], [firstError, error], [(text: string) => firstOutput(firstError(text)), (text: string) => output(error(text))]] as const;
-  let hidden = 0;
-  for (let round = 0; round < 6_000; round++) {
+  const tools = PAIRS.map(tool);
+  const hidden = { output: 0, error: 0, errorInResult: 0 };
+  for (let round = 0; round < 3_000; round++) {
+    const index = round % PAIRS.length, pair = PAIRS[index]!, own = [...pair, headerOf(pair), encodeURIComponent(headerOf(pair)), pair[0] + pair[0].slice(1)];
     const canaries: string[] = [];
     const canary = () => { canaries.push(`CANARY${round}x${canaries.length}x`); return canaries.at(-1)!; };
     let text = "";
     for (let size = 2 + Math.floor(next() * 9); size > 0; size--) {
       const kind = next();
-      text += kind < 0.25 ? pick(NAMES) + pick(SEPARATORS) + canary() : kind < 0.45 ? canary() : pick(PARTS);
+      text += kind < 0.25 ? pick(NAMES) + pick(SEPARATORS) + canary() : kind < 0.45 ? canary() : kind < 0.6 ? pick(own) : pick(PARTS);
     }
     if (next() < 0.2) text = JSON.stringify({ [pick(NAMES)]: text });
-    for (const [first, current] of paths) {
-      const before = first(text), after = current(text);
+    const wasError = before.error(text, pair), error = await tools[index]!.error(text);
+    const paths = { output: [before.output(text, pair), tools[index]!.output(text)], error: [wasError, error],
+      errorInResult: [before.output(wasError, pair), tools[index]!.output(error)] } as const;
+    for (const path of ["output", "error", "errorInResult"] as const) {
+      // Only 0.1 sets where an error is cut, so text 0.2.2 cut off was not hidden.
+      if (version === "0.2.2" && path !== "output" && wasError.length === 1000) continue;
+      const [was, now] = paths[path];
       for (const value of canaries) {
-        if (before.includes(value)) continue;
-        hidden++;
-        expect(after, JSON.stringify(text)).not.toContain(value);
+        if (was.includes(value)) continue;
+        hidden[path]++;
+        expect(now, `${path} ${JSON.stringify(text)}`).not.toContain(value);
       }
     }
   }
-  expect(hidden).toBeGreaterThan(5_000);
-});
+  expect(Math.min(...Object.values(hidden))).toBeGreaterThan(400);
+}, 30_000);
 
 const empty = { body: { categories: [], pagination: { total: 0, limit: 100, offset: 0 } } };
 const create = ["tag", "category", "create", "--name", "Region"];
