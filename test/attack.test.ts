@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { transportBindings } from "../src/catalogue.js";
+import { SHOW_SECRETS_HINT } from "../src/redact.js";
 import { fakeHttpsTenable, fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
 
@@ -294,5 +295,6 @@ test("selected log details and buffered continuations redact secrets before rend
   const second = await f.run([...args, "--full", "--cursor", first.data.cursor as string]);
   expect(second.code).toBe(0);
   expect(JSON.stringify(second.data.logs)).toContain("x".repeat(1200));
-  expect(second.data).not.toHaveProperty("help");
+  expect(JSON.stringify(second.data.logs)).toContain('"token":"***redacted***"');
+  expect(second.data.help).toEqual([SHOW_SECRETS_HINT]);
 });

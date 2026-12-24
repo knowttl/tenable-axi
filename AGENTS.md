@@ -12,6 +12,6 @@ Tests drive the CLI entry point or transport against the fake Tenable upstream a
 For credentials, the closed transport and write guards, follow [the design](docs/design.md) and [safety](docs/safety.md).
 Inventory evidence never enables executable commands.
 Keys use SecretRefs and the origin is exactly `https://cloud.tenable.com`.
-Named writes need configured scope, preview, exact confirmation and a durable redacted journal; see [raw API behavior](docs/behavior.md#raw-api) for `raw write`.
+Without a write setting the key's Tenable role decides, and named writes keep preview, exact confirmation and a durable redacted journal, as [configuration](docs/configuration.md#writes-and-secrets) and [raw API behavior](docs/behavior.md#raw-api) describe.
 An empty or malformed `TENABLE_AXI_READ_ONLY` fails closed with `CONFIG_INVALID`.
 Keep this public repository free of credentials, customer data, private paths and internal infrastructure details; see [public repository hygiene](CONTRIBUTING.md#public-repository-hygiene).

@@ -39,7 +39,7 @@ No design research or automated test uses a live tenant or credential.
 | Runtime | TypeScript, strict ESM, `axi-sdk-js`, `@toon-format/toon`, and zod; minimum Node.js version in [package.json](../package.json). |
 | API client | Thin hand-written `fetch` transport; generate compile-time types only from pinned OpenAPI bytes. |
 | Coverage | 50 approved operations: 31 reads and 19 writes; 310 blocked across three specs. |
-| Writes | Named write commands are implemented in v1 but read-only by default, with per-profile policy, preview, exact-target confirmation, and journal. |
+| Writes | The key's Tenable role decides what it may write unless a profile restricts it. Named writes keep preview, exact-target confirmation, and journal. |
 | Export jobs | All five creation operations are writes; status, lists, and downloads are reads. |
 | Region | Exact commercial origin only; no alternate-origin flag or redirect. |
 | Hosted use | Shipped strict credential schema and importable catalogue for later artium-axi integration. |
@@ -159,8 +159,7 @@ The strict versioned configuration has this shape:
     "example": {
       "origin": "https://cloud.tenable.com",
       "accessKey": {"env": "TENABLE_AXI_ACCESS_KEY"},
-      "secretKey": {"env": "TENABLE_AXI_SECRET_KEY"},
-      "writes": {"allowWrites": false, "operations": []}
+      "secretKey": {"env": "TENABLE_AXI_SECRET_KEY"}
     }
   }
 }
@@ -177,7 +176,7 @@ Config selection is `--config`, then `TENABLE_AXI_CONFIG`, then the platform def
 Profile selection is `--profile`, `TENABLE_AXI_PROFILE`, complete env profile, configured default, then sole profile.
 File-selected profiles ignore env profile fields, and partial env profiles fail instead of mixing sources.
 `TENABLE_AXI_ORIGIN` may select only the allowed origin; absence defaults to it.
-Env profiles cannot enable writes and command flags cannot widen the configured named-write policy.
+Command flags cannot widen a configured named-write restriction, and hosted env profiles cannot write.
 See [configuration](configuration.md#selection-and-environment) for the `TENABLE_AXI_READ_ONLY` override.
 `TENABLE_AXI_CREDENTIAL_REVISION` carries the host's `<credential-id>:<revision>` binding, using the same environment convention as the other hosted AXI tools.
 When set, the write preview reports it as `credential: {id, revision}` and the exact confirmation covers its SHA-256, never the raw ID, so a rotated or substituted credential invalidates earlier confirmations with `CREDENTIAL_CHANGED`.
@@ -319,14 +318,15 @@ Downloads remain read-class despite the explicit local output effect; the host m
 
 ## Mutation coordinator
 
-Follow the [Vectra coordinator](https://github.com/knowttl/vectra-axi/blob/main/src/writes.ts): default read-only, immutable configured scope, explicit execution, durable redacted audit.
+Follow the [Vectra coordinator](https://github.com/knowttl/vectra-axi/blob/main/src/writes.ts): the key's role decides by default, optional restrictions are immutable for the invocation, execution is explicit, and the audit is durable and redacted.
 Use upstream operation IDs from the ledger in `writes.operations`.
-An empty allowlist denies all named mutations, and wildcards, CLI flags, and env profiles cannot expand it.
+An empty list denies all named mutations, and wildcards, CLI flags, and env profiles cannot expand it.
+Hosted runs keep the closed defaults described in [configuration](configuration.md#hosted-runs).
 
 Enforce this order:
 
 1. Validate the named operation, non-security payload, immutable origin, and exact target.
-2. Enforce forced read-only, `writes.allowWrites === true`, and explicit allowlist, including for previews.
+2. Enforce forced read-only, `writes.allowWrites` when set, and the operation list when set, including for previews.
 3. Read current state where supported and render a local redacted preview of target, current state, proposed payload, effect, and confirmation string.
 4. Without `--execute`, return the preview; explicit `--dry-run` does the same and is mutually exclusive with `--execute`.
 5. Require `--confirm` equal to the exact preview target for every named write and apply a host approval hook when supplied.

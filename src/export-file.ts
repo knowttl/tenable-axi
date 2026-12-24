@@ -89,7 +89,7 @@ export function saveExport(contents: unknown, output: string, redactor: SecretRe
         return quote(String(value));
       }).join(",")).join("\n");
     }
-    const encoded = Buffer.from(safe);
+    const encoded = Buffer.from(redactor.finish(safe).value as string);
     if (encoded.length > ceiling) invalid();
     bytes = compressed ? gzipSync(encoded) : encoded;
     if (bytes.length > ceiling) invalid();

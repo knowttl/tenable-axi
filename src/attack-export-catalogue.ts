@@ -30,7 +30,7 @@ const permissionHelp = "Attack exports require Basic [16] or EXPOSURE_MANAGEMENT
 const validationHelp = "Run tenable-axi export attack-path start --help; use the documented operation-specific JSON body";
 export const attackExportBindings: Readonly<Record<string, OperationBinding>> = Object.freeze({
   ...Object.fromEntries(Object.keys(attackExportInputs).map((operation) => [operation, { method: "POST", path: `/api/v1/export/${operation.slice(11)}`,
-    effect: "write", query: [], decoder: attackExportCreated, permissionHelp, validationHelp } satisfies OperationBinding])),
+    effect: "write", vendorRead: true, query: [], decoder: attackExportCreated, permissionHelp, validationHelp } satisfies OperationBinding])),
   "apa-export-status": { method: "GET", path: "/api/v1/export/{export_id}/status", effect: "read", query: [],
     decoder: attackExportStatus, permissionHelp, validationHelp: "Run tenable-axi export attack status --id <id>" },
   "apa-export-download": { method: "GET", path: "/api/v1/export/{export_id}/download", effect: "read", query: [],

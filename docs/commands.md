@@ -117,7 +117,7 @@ Investigate Tenable One exposure and run explicitly guarded writes.
 | `tenable-axi initiative update` | Preview or update initiative |
 | `tenable-axi profile list` | List configured profiles without resolving secrets or contacting Tenable |
 | `tenable-axi raw get` | Read any Tenable API path on the exact origin with the selected profile keys |
-| `tenable-axi raw write` | Send one raw write to any validated Tenable API path with the selected file profile keys |
+| `tenable-axi raw write` | Send one raw write to any validated Tenable API path with the selected profile keys |
 | `tenable-axi setup hooks` | Explicitly install or repair local agent session integrations |
 | `tenable-axi software list` | Search software; the pinned API exposes no stable software ID |
 | `tenable-axi software properties` | Discover software properties and supported operators |
@@ -1089,7 +1089,7 @@ tenable-axi raw get --path /api/v1/t1/tags/search --query limit=5
 
 ## raw write
 
-Send one raw write to any validated Tenable API path with the selected file profile keys
+Send one raw write to any validated Tenable API path with the selected profile keys
 
 | Flag | Meaning |
 |---|---|

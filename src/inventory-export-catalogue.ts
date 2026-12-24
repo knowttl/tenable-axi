@@ -21,7 +21,7 @@ const validationHelp = "Run tenable-axi export inventory status --help; check th
 const commonBinding = { permissionHelp, validationHelp };
 export const inventoryExportBindings: Readonly<Record<string, OperationBinding>> = {
   ...Object.fromEntries(["assets", "findings"].flatMap((kind) => [
-    [`inventory-export-${kind}`, { ...commonBinding, method: "POST", path: `${base}/${kind}`, effect: "write",
+    [`inventory-export-${kind}`, { ...commonBinding, method: "POST", path: `${base}/${kind}`, effect: "write", vendorRead: true,
       query: Object.keys(exportInput.shape.query.shape), decoder: z.object({ export_id: id }),
       validationHelp: `Run tenable-axi ${kind === "assets" ? "asset" : "finding"} properties; check the documented export filters and options` } satisfies OperationBinding],
     [`inventory-export-${kind}-jobs`, { ...commonBinding, method: "GET", path: `${base}/${kind}/status`, effect: "read",

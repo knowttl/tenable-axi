@@ -11,6 +11,8 @@ export type OperationBinding = Readonly<{
   paging?: readonly string[];
   decoder: z.ZodType;
   responseMode?: "file";
+  // Sent as a write but changes no Tenable data, so a refusal is not reported as a refused write.
+  vendorRead?: true;
   permissionHelp: string;
   validationHelp: string;
 }>;
@@ -25,6 +27,8 @@ export type RequestOptions = {
   retry?: false;
   raw?: RawRoute;
   rawOutput?: (contentType: string | null, signal: AbortSignal) => ((chunk: Uint8Array) => void | Promise<void>) | undefined | Promise<((chunk: Uint8Array) => void | Promise<void>) | undefined>;
+  // Runs after the last streamed chunk, within the same deadline.
+  rawEnd?: () => void | Promise<void>;
 };
 export type Transport = {
   prepare(operation: string, options?: RequestOptions): PreparedRequest;
@@ -44,6 +48,12 @@ export class TransportError extends Error {
     this.name = "TransportError";
   }
   toJSON() { return { error: this.error, ...(this.help.length ? { help: this.help } : {}) }; }
+}
+
+const notSentErrors = new WeakSet<TransportError>();
+// True only when the request failed before it was handed to the network.
+export function wasNotSent(error: unknown): boolean {
+  return error instanceof TransportError && notSentErrors.has(error);
 }
 
 // Internal construction seam. Production supplies only catalogue bindings and the
@@ -149,6 +159,15 @@ export function constructTransport(options: TransportOptions, dependencies: {
   }
 
   async function request(operation: string, input: RequestOptions = {}): Promise<{ status: number; body: unknown; contentType?: string | null }> {
+    let handed = false;
+    try { return await send(operation, input, () => { handed = true; }); }
+    catch (error) {
+      if (!handed && error instanceof TransportError) notSentErrors.add(error);
+      throw error;
+    }
+  }
+
+  async function send(operation: string, input: RequestOptions, handOff: () => void): Promise<{ status: number; body: unknown; contentType?: string | null }> {
     const { url, body } = prepare(operation, input);
     const record = resolve(operation, input);
     const canonical = new URL(url);
@@ -190,6 +209,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
         finally { controller.signal.removeEventListener("abort", cancel); }
       };
       try {
+        handOff();
         response = await dependencies.fetch(url, {
           method: record.method, redirect: "error", signal: controller.signal,
           headers: { "X-ApiKeys": header, Accept: input.raw ? "*/*" : record.responseMode === "file" ? "application/octet-stream" : "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
@@ -222,6 +242,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
             if (output) await waitForOutput(output(chunk.value));
             else chunks.push(chunk.value);
           }
+          if (output && input.rawEnd) await waitForOutput(input.rawEnd());
         } finally { await reader?.cancel().catch(() => {}); }
         contents = Buffer.concat(chunks);
         if (record.responseMode === "file" && downloading) file = contents;
@@ -291,7 +312,10 @@ export function constructTransport(options: TransportOptions, dependencies: {
       const hint = status === 401 ? "Check both SecretRefs and run tenable-axi auth status"
         : status === 403 ? record.permissionHelp : status === 404 ? "Check the resource identifier and operation scope"
           : status === 429 ? "Retry after the reported delay; narrow reads to reduce requests" : record.validationHelp;
-      const message = status === 403 ? "Not licensed or not permitted for this key" : errorMessage(text!) ?? `Tenable returned HTTP ${status}`;
+      const reason = errorMessage(text!);
+      const message = record.effect === "write" && !record.vendorRead && (status === 401 || status === 403)
+        ? `Tenable refused the write with HTTP ${status} and nothing was changed: ${reason ?? (status === 403 ? "not licensed or not permitted for this key" : "check both SecretRefs")}`
+        : status === 403 ? "Not licensed or not permitted for this key" : reason ?? `Tenable returned HTTP ${status}`;
       fail(code, redact(message), operation, [hint], { status,
         ...(lastRetryAfter === undefined ? {} : { retryAfter: lastRetryAfter }) });
     }

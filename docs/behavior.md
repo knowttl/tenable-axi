@@ -28,7 +28,7 @@ Unknown root flags, including single-dash flags such as `-x`, report the valid h
 Credentials use the strict versioned config and SecretRefs described in [profiles and authentication](design.md#profiles-and-authentication).
 Run `tenable-axi config path` to find the platform config path, or set both `TENABLE_AXI_ACCESS_KEY` and `TENABLE_AXI_SECRET_KEY` for an environment profile.
 Run `tenable-axi auth status` to check sources and file security locally without printing key values; `accessKey` and `secretKey` report only `env` or `file`.
-The `readOnly` field in `auth status`, `home`, `hook` and `doctor` describes named-command write posture and can be `true` even when the selected file profile can send raw writes.
+The `readOnly` field in `auth status`, `home`, `hook` and `doctor` describes named-command write posture and can be `true` even when the selected profile can send raw writes.
 Home and auth status omit environment variable names and private configuration/secret paths from output and guidance; auth status no longer exposes a `config` field, including through `--fields`.
 The package ships [axi-credential.schema.json](../axi-credential.schema.json) for hosts.
 
@@ -46,7 +46,7 @@ Later command-specific checks and export file parsing may still report only a fi
 Production binds reviewed inventory search/properties and exports, Exposure Management tag and card reads, attack searches, attack exports, connector logs, platform tags and Exposure Response commands; offline tests use synthetic fixtures and a CA-verified loopback HTTPS fake through the internal construction seam.
 No flag or environment variable enables that seam in the CLI.
 
-Platform tag mutations and Exposure Response writes use the write coordinator and are read-only by default.
+Platform tag mutations and Exposure Response writes use the write coordinator, and the key's Tenable role decides them unless the profile [restricts writes](configuration.md#writes-and-secrets).
 Inventory and attack export creation use the same coordinator for preview, confirmation and the journal, without the write setting.
 It enforces immutable configured scope, redacted previews, exact confirmation, optional host approval, stale-state refusal and a durable private journal before a single authorized send.
 Unknown outcomes include an audit ID and read-back guidance and are never replayed.
@@ -56,17 +56,27 @@ State readers establish no-ops and include concurrency fields in the compared st
 ## Raw API
 
 Use `raw get --path <path>` to read a validated absolute path, optionally with `--query`; requests stay on the exact commercial origin.
-Paths allow letters, digits, dots, dashes, underscores, tildes and slashes, but reject dot segments, repeated slashes and security administration route segments, including users, access groups, roles, permissions, credentials, keys and `share`.
+Paths allow letters, digits, dots, dashes, underscores, tildes and slashes, but reject dot segments and repeated slashes.
+Routes that create or show the keys this tool uses, `/session/keys` and the key route of the session's own user, are always refused, and a suffix after a dot in a segment does not avoid that.
+Security administration routes such as users, groups, roles, permissions and shares are ordinary routes, and the key's Tenable role decides who reads and changes them.
+While secrets are hidden, routes whose answer is a secret as a whole, such as a scanner key, a linking key or another user's generated keys, are refused unless `raw get --out` saves the answer to a new private file.
+Before generating another user's keys, `raw write` reads the session and refuses the session's own user.
+Hosted runs keep refusing every security administration route for both commands.
 Use `raw write --method POST|PUT|PATCH|DELETE --path <path>` to send a mutation, optionally with `--query` and a JSON `--body-file` (or `-` for stdin, at most 1 MiB).
-`raw write` sends immediately with the selected file profile's keys, without a preview, configured write scope, host approval or an audit journal.
+`raw write` sends immediately with the selected profile's keys, without a preview, operation list, host approval or an audit journal.
 The former `--execute`, `--dry-run`, `--confirm` and `--intent-id` flags are rejected as unknown with `VALIDATION_ERROR` before any upstream request.
-Environment profiles cannot send raw writes, and file profiles are subject to the [`TENABLE_AXI_READ_ONLY` override](configuration.md#selection-and-environment).
-Security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`, are rejected.
+`writes.allowWrites: false` and the [`TENABLE_AXI_READ_ONLY` override](configuration.md#selection-and-environment) refuse raw writes, and hosted runs refuse them from environment profiles.
+Hosted runs also reject security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`, and outside hosted runs the key's role decides them.
+An error before the request reaches the network says the write was not sent and nothing was changed, and a definite HTTP 401 or 403 says Tenable refused the write and nothing was changed.
 Raw writes perform a single send without a state read or no-op detection.
 An interrupted send or response, or a response that exceeds the byte limit after sending, can return `OUTCOME_UNKNOWN`.
 Read the target back before sending again after `OUTCOME_UNKNOWN`.
-Successful raw responses stream bytes unchanged to stdout, including JSON, without redaction; the content type is reported on stderr, defaulting to `application/octet-stream` when absent.
-`raw get --out <new-file>` instead saves the unredacted bytes to a new file and returns metadata; an incomplete file is removed.
+The content type of a successful raw answer is reported on stderr, defaulting to `application/octet-stream` when absent.
+While secrets are hidden, an answer on stdout that is a JSON object or array has its secret fields hidden with the same rule as other answers, and the notice naming `showSecrets` goes to stderr so stdout stays parseable JSON.
+Such an answer keeps its exact bytes when nothing in it was hidden, and one over 20 MiB is not printed but refused with `BYTE_BUDGET_EXCEEDED` and a hint to use `--out`.
+Any other answer streams unchanged and is not searched for secret fields.
+With `showSecrets: true` the answer streams unchanged, as before.
+`raw get --out <new-file>` saves the exact bytes to a new private file and returns metadata, and an incomplete file is removed.
 Responses are bounded at 128 MiB and share the transport deadline and request budget; errors after streaming starts go to stderr, so stdout can contain a partial response.
 
 ## Exposure Response
@@ -81,7 +91,7 @@ Combination bodies contain `name`, `query`, `is_public` and optional `descriptio
 `exists` and `nexists` allow an omitted value; `combination filters` reports supported properties, operators and value metadata.
 When selected, optional `allowedValues` and `selectMultiValue` remain absent if upstream omits them; malformed present values fail validation, including on cursor resume.
 The preview explicitly describes public or private visibility, owner and scope effects.
-Each write requires a file profile with `writes.allowWrites: true` and the exact `initiatives-create/update/delete` or `combinations-create/update/delete` operation IDs in `writes.operations`, including for preview.
+A `writes.operations` list must name the exact `initiatives-create/update/delete` or `combinations-create/update/delete` operation IDs, and `writes.allowWrites: false` refuses them, previews included.
 Run again with `--execute --confirm '<exact preview confirmation>'` to send once through the existing journal and read-only guards.
 Updates re-read the selected resource before sending and refuse changed state; identical updates/creates and verified absent deletes are no-ops.
 The API does not document conditional writes, so re-reading narrows the race without guaranteeing atomic comparison.
@@ -181,7 +191,7 @@ Value wildcard search pairs `--with <text>` and `--with-filter category_name,val
 `tag assignment list --asset-id <id>` reads one asset's assignments; `tag exclusion list --tag-id <id> --target-type assets` reads dynamic tag exclusions.
 Unpaged assignment/filter collections retain unreturned selected fields in bounded redacted cursors without inventing server paging parameters.
 
-Platform tag writes require `writes.allowWrites: true` and the exact operation ID from the [ledger](design.md#complete-operation-ledger) in `writes.operations`, including for previews.
+A `writes.operations` list must name the exact operation ID from the [ledger](design.md#complete-operation-ledger) for platform tag writes, and `writes.allowWrites: false` refuses them, previews included.
 They use the same preview, `--execute --confirm '<exact preview confirmation>'` and private journal as export creation, plus the forced read-only override.
 `tag value bulk-delete --ids-file <file>` consumes a JSON array of exact value UUIDs.
 `tag assignment add/remove --asset-ids-file <file> --tag-ids-file <file>` consumes two JSON UUID arrays, confirms both complete sets, and returns one asynchronous job without polling.

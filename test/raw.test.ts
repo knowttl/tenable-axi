@@ -4,19 +4,20 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { main } from "../src/cli.js";
+import { SHOW_SECRETS_HINT } from "../src/redact.js";
 import { constructTransport } from "../src/transport-core.js";
 import { fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
 
 const fixtures: ReturnType<typeof localFixture>[] = [];
 const fileProfileKeys = { accessKey: "synthetic-profile-access", secretKey: "synthetic-profile-secret" };
-function fixture(writes?: unknown) {
+function fixture(writes?: unknown, extra: Record<string, unknown> = {}) {
   const local = localFixture();
   fixtures.push(local);
   Object.assign(local.env, { TENABLE_AXI_ACCESS_KEY: syntheticKeys.accessKey, TENABLE_AXI_SECRET_KEY: syntheticKeys.secretKey,
     EXAMPLE_ACCESS_KEY: fileProfileKeys.accessKey, EXAMPLE_SECRET_KEY: fileProfileKeys.secretKey });
   local.config({ example: { accessKey: { env: "EXAMPLE_ACCESS_KEY" }, secretKey: { env: "EXAMPLE_SECRET_KEY" },
-    ...(writes === undefined ? {} : { writes }) } });
+    ...(writes === undefined ? {} : { writes }), ...extra } });
   const credentials = { home: local.home, env: local.env };
   async function run(args: string[], replies: Reply[] = [], onChunk?: (chunk: Uint8Array) => void | Promise<void>, profile = ["--profile", "example"]) {
     const upstream = fakeTransport(replies.map((reply) => reply.body !== undefined
@@ -98,17 +99,6 @@ test.each([
   "/api/v1/../t1/tags",
   "/api/v1//tags",
   "/api/v1/t1/%2e%2e/tags",
-  "/users",
-  "/api/v3/access-control/permissions",
-  "/access-control/v1/roles",
-  "/access-groups",
-  "/v2/access-groups/example",
-  "/credentials",
-  "/filters/credentials",
-  "/sensors/ot/linking-key",
-  "/scanners/example/key",
-  "/api-keys",
-  "/api/v3/initiatives/example/share/example",
 ])("raw get refuses %s before any request", async (path) => {
   const f = fixture();
   const result = await f.run(["get", "--path", path]);
@@ -116,22 +106,172 @@ test.each([
   expect(result.requests).toHaveLength(0);
 });
 
-test.each(["POST", "PUT", "PATCH", "DELETE"])("raw write refuses access groups with %s before any request", async (method) => {
+const administrationPaths = [
+  "/users", "/users.json", "/api/v3/access-control/permissions", "/access-control/v1/roles", "/access-groups", "/v2/access-groups/example",
+  "/credentials", "/filters/credentials", "/sensors/ot/linking-key", "/scanners/example/key", "/api-keys",
+  "/api/v3/initiatives/example/share/example",
+];
+
+test.each(administrationPaths)("a hosted raw get refuses %s before any request", async (path) => {
   const f = fixture();
+  f.env.TENABLE_AXI_HOSTED = "1";
+  const result = await f.run(["get", "--path", path]);
+  expect(result.data.error.code).toBe("VALIDATION_ERROR");
+  expect(result.requests).toHaveLength(0);
+});
+
+test.each(administrationPaths.filter((path) => !/key/.test(path)))("raw get reads %s for the key's role to decide, hiding secret fields", async (path) => {
+  const f = fixture();
+  const result = await f.run(["get", "--path", path], [{ body: { users: [{ name: "synthetic-user", password: "synthetic-vendor-password" }] } }]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.bytes.toString())).toEqual({ users: [{ name: "synthetic-user", password: "***redacted***" }] });
+  expect(result.stderr.split("\n").filter((line) => line === SHOW_SECRETS_HINT)).toHaveLength(1);
+});
+
+test.each(["/scanners/example/key", "/sensors/ot/linking-key"])("raw get refuses %s, an answer that is a secret, while secrets are hidden", async (path) => {
+  const f = fixture();
+  const result = await f.run(["get", "--path", path]);
+  expect(result.data.error).toMatchObject({ code: "OPERATION_BLOCKED", message: "Refusing a route that returns secrets while secrets are hidden" });
+  expect(result.data.help).toEqual([SHOW_SECRETS_HINT]);
+  expect(result.requests).toHaveLength(0);
+});
+
+test("a raw JSON answer without secret fields keeps its exact bytes and adds no notice", async () => {
+  const f = fixture();
+  const text = '{ "name" : "synthetic",\n  "password": "***redacted***", "token": null }';
+  const result = await f.run(["get", "--path", "/api/v1/example"], [{ text, headers: { "content-type": "application/json" } }]);
+  expect(result.bytes.toString()).toBe(text);
+  expect(result.stderr).not.toContain(SHOW_SECRETS_HINT);
+});
+
+test("a raw JSON answer never shows the tool's own keys while secrets are hidden, without a notice", async () => {
+  const f = fixture();
+  const result = await f.run(["get", "--path", "/api/v1/example"], [{ body: { note: `key ${fileProfileKeys.secretKey}` } }]);
+  expect(JSON.parse(result.bytes.toString())).toEqual({ note: "key ***redacted***" });
+  expect(result.stderr).not.toContain(SHOW_SECRETS_HINT);
+});
+
+test("a raw answer that is not a JSON object or array passes unchanged", async () => {
+  const f = fixture();
+  const text = "password: synthetic-vendor-password";
+  const result = await f.run(["get", "--path", "/api/v1/example"], [{ text, headers: { "content-type": "application/json" } }]);
+  expect(result.bytes.toString()).toBe(text);
+  expect(result.stderr).not.toContain(SHOW_SECRETS_HINT);
+});
+
+test("a raw write answer follows the switch", async () => {
+  const off = fixture();
+  const hidden = await off.run(["write", ...patch(off)], [{ body: { id: "example", token: "synthetic-vendor-token" } }]);
+  expect(JSON.parse(hidden.bytes.toString())).toEqual({ id: "example", token: "***redacted***" });
+  expect(hidden.stderr).toContain(SHOW_SECRETS_HINT);
+  const f = fixture(undefined, { showSecrets: true });
+  const shown = await f.run(["write", ...patch(f)], [{ text: '{"id":"example","token":"synthetic-vendor-token"}' }]);
+  expect(shown.bytes.toString()).toBe('{"id":"example","token":"synthetic-vendor-token"}');
+  expect(shown.stderr).not.toContain(SHOW_SECRETS_HINT);
+});
+
+test.each([20 * 1024 * 1024 - 64, 20 * 1024 * 1024 + 1])("a raw JSON answer of %i bytes is searched only within the parse limit", async (size) => {
+  const f = fixture();
+  const text = `{"password":"synthetic","pad":"${"a".repeat(size - 32)}"}`;
+  const result = await f.run(["get", "--path", "/api/v1/example"], [{ text }]);
+  if (Buffer.byteLength(text) <= 20 * 1024 * 1024) {
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.bytes.toString()).password).toBe("***redacted***");
+  } else {
+    expect(result.code).toBe(1);
+    expect(result.bytes).toHaveLength(0);
+    expect(decode(result.stderr.slice(result.stderr.indexOf("\n") + 1))).toMatchObject({ error: { code: "BYTE_BUDGET_EXCEEDED" },
+      help: ["Repeat with --out <new-file> to save the exact bytes to a new private file", SHOW_SECRETS_HINT] });
+    const out = join(f.home, "large.json");
+    expect((await f.run(["get", "--path", "/api/v1/example", "--out", out], [{ text }])).code).toBe(0);
+    expect(readFileSync(out, "utf8")).toBe(text);
+  }
+});
+
+test.each(["/users", "/scanners/example/key", "/credentials/example"])("raw get reads %s when the profile shows secrets", async (path) => {
+  const f = fixture(undefined, { showSecrets: true });
+  const result = await f.run(["get", "--path", path], [{ body: { key: "synthetic-vendor-key" } }]);
+  expect(result.code).toBe(0);
+  expect(result.bytes.toString()).toBe('{"key":"synthetic-vendor-key"}');
+  expect(result.requests).toHaveLength(1);
+});
+
+test("raw get saves a secret route to a new private file while secrets are hidden", async () => {
+  const f = fixture();
+  const out = join(f.home, "scanner-key.json");
+  const result = await f.run(["get", "--path", "/scanners/example/key", "--out", out], [{ body: { key: "synthetic-vendor-key" } }]);
+  expect(result.code).toBe(0);
+  expect(readFileSync(out, "utf8")).toBe('{"key":"synthetic-vendor-key"}');
+});
+
+test.each(["POST", "PUT", "PATCH", "DELETE"])("a hosted raw write refuses access groups with %s before any request", async (method) => {
+  const f = fixture();
+  f.env.TENABLE_AXI_HOSTED = "1";
   const result = await f.run(["write", "--method", method, "--path", "/v2/access-groups/example"]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
 });
 
-test.each([
-  ["POST", "/sensors/ot/linking-key"], ["PUT", "/credentials/example"],
-  ["PATCH", "/credentials/example"], ["DELETE", "/credentials/example"], ["POST", "/scanners/example/key"],
+const administrationWrites = [
+  ["PUT", "/credentials/example"], ["PATCH", "/credentials/example"], ["DELETE", "/credentials/example"],
+  ["POST", "/v2/access-groups/example"], ["PUT", "/users/example/chpasswd"],
   ["POST", "/api/v3/initiatives/example/share/example"], ["DELETE", "/api/v3/initiatives/example/share/example"],
-])("raw write refuses %s %s before any request", async (method, path) => {
+] as const;
+
+test.each(administrationWrites)("a hosted raw write refuses %s %s before any request", async (method, path) => {
   const f = fixture();
+  f.env.TENABLE_AXI_CREDENTIAL_REVISION = "synthetic-credential:1";
   const result = await f.run(["write", "--method", method, "--path", path]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
+});
+
+test.each(administrationWrites)("raw write sends %s %s as an ordinary write that the key's role decides", async (method, path) => {
+  const f = fixture();
+  const result = await f.run(["write", "--method", method, "--path", path], [{ status: 204 }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toHaveLength(1);
+});
+
+test.each([["POST", "/sensors/ot/linking-key"], ["POST", "/scanners/example/key"], ["PUT", "/users/12/keys"]])("raw write refuses %s %s while secrets are hidden, before any request", async (method, path) => {
+  const f = fixture();
+  const result = await f.run(["write", "--method", method, "--path", path]);
+  expect(result.data.error.code).toBe("OPERATION_BLOCKED");
+  expect(result.data.help).toEqual([SHOW_SECRETS_HINT]);
+  expect(result.requests).toHaveLength(0);
+});
+
+test.each([
+  ["PUT", "/session/keys"], ["PUT", "/session/keys.json"], ["PUT", "/users/me/keys"], ["PUT", "/Session/Keys"],
+])("raw write never replaces the tool's own keys with %s %s, even with secrets shown", async (method, path) => {
+  const f = fixture(undefined, { showSecrets: true });
+  const result = await f.run(["write", "--method", method, "--path", path]);
+  expect(result.data.error).toMatchObject({ code: "OPERATION_BLOCKED", message: "Refusing a route that creates or shows the API keys this tool uses" });
+  expect(result.requests).toHaveLength(0);
+});
+
+test.each(["12", "11111111-2222-4333-8444-555555555555"])("raw write refuses to generate keys for the session's own user %s", async (id) => {
+  const f = fixture(undefined, { showSecrets: true });
+  const result = await f.run(["write", "--method", "PUT", "--path", `/users/${id}/keys`],
+    [{ body: { id: 12, uuid: "11111111-2222-4333-8444-555555555555" } }]);
+  expect(result.data.error.code).toBe("OPERATION_BLOCKED");
+  expect(result.requests.map((request) => new URL(request.url).pathname)).toEqual(["/session"]);
+});
+
+test("raw write refuses another user's keys when the session cannot be read", async () => {
+  const f = fixture(undefined, { showSecrets: true });
+  const result = await f.run(["write", "--method", "PUT", "--path", "/users/13/keys"], [{ status: 500, body: {} }]);
+  expect(result.data.error.code).toBe("OPERATION_BLOCKED");
+  expect(result.requests).toHaveLength(1);
+});
+
+test("raw write generates another user's keys when the profile shows secrets", async () => {
+  const f = fixture(undefined, { showSecrets: true });
+  const result = await f.run(["write", "--method", "PUT", "--path", "/users/13/keys"],
+    [{ body: { id: 12, uuid: "11111111-2222-4333-8444-555555555555" } }, { body: { accessKey: "synthetic-other-access", secretKey: "synthetic-other-secret" } }]);
+  expect(result.code).toBe(0);
+  expect(result.bytes.toString()).toContain("synthetic-other-secret");
+  expect(result.requests.map((request) => `${request.init.method} ${new URL(request.url).pathname}`)).toEqual(["GET /session", "PUT /users/13/keys"]);
 });
 
 test("raw get streams non-JSON bytes with their content type", async () => {
@@ -324,8 +464,8 @@ test("raw get still answers when forced read-only blocks writes", async () => {
 
 test.each([
   ["a profile without write settings", undefined],
-  ["a profile with writes disabled", { allowWrites: false, operations: [] }],
-  ["a profile without raw-write in its operation list", { allowWrites: true, operations: [] }],
+  ["a profile with an empty operation list", { allowWrites: true, operations: [] }],
+  ["a profile that lists only named operations", { operations: ["initiatives-create"] }],
 ])("raw write sends the method, path, query and body once with %s and no confirmation or journal", async (_, writes) => {
   const f = fixture(writes);
   const result = await f.run(["write", ...patch(f), "--query", "mode=full"], [{ status: 200, body: { id: "example" } }]);
@@ -367,12 +507,57 @@ test.each(["1", "true", "TRUE"])("raw write is refused before any request when T
   expect(result.requests).toHaveLength(0);
 });
 
-test("raw write is refused before any request with an environment profile", async () => {
+test("raw write is refused before any request when the profile turns writes off", async () => {
+  const f = fixture({ allowWrites: false, operations: [] });
+  const result = await f.run(["write", ...patch(f)]);
+  expect(result.code).toBe(1);
+  expect(result.data.error).toMatchObject({ code: "WRITES_DISABLED", message: "Writes are disabled by writes.allowWrites: false in the selected profile" });
+  expect(result.requests).toHaveLength(0);
+});
+
+test("a hosted raw write keeps sending with writes turned off, as before", async () => {
+  const f = fixture({ allowWrites: false, operations: [] });
+  f.env.TENABLE_AXI_HOSTED = "true";
+  const result = await f.run(["write", ...patch(f)], [{ status: 200, body: {} }]);
+  expect(result.code).toBe(0);
+  expect(result.requests).toHaveLength(1);
+});
+
+test("raw write sends with an environment profile", async () => {
   const f = fixture();
+  const result = await f.run(["write", ...patch(f)], [{ status: 200, body: {} }], undefined, []);
+  expect(result.code).toBe(0);
+  expect(new Headers(result.requests[0]!.init.headers).get("X-ApiKeys")).toBe(`accessKey=${syntheticKeys.accessKey}; secretKey=${syntheticKeys.secretKey}`);
+});
+
+test("a hosted raw write is refused before any request with an environment profile", async () => {
+  const f = fixture();
+  f.env.TENABLE_AXI_HOSTED = "1";
   const result = await f.run(["write", ...patch(f)], [], undefined, []);
   expect(result.code).toBe(1);
   expect(result.data.error.code).toBe("WRITES_DISABLED");
   expect(result.requests).toHaveLength(0);
+});
+
+test("raw write reports an error before the request reaches the network as not sent", async () => {
+  const f = fixture();
+  let clock = 0, fetched = 0;
+  let stdout = "";
+  const previous = process.exitCode;
+  try {
+    await main(["raw", "write", ...patch(f), "--profile", "example"], { credentials: { home: f.home, env: f.env }, stdout: { write: (chunk) => { stdout += chunk; } },
+      transportFactory: (options) => constructTransport(options, { bindings: {}, now: () => (clock += 30_000), fetch: async () => { fetched++; return new Response("{}"); } }) });
+  } finally { process.exitCode = previous; }
+  expect(fetched).toBe(0);
+  expect((decode(stdout) as Record<string, any>).error).toMatchObject({ code: "DEADLINE_EXCEEDED",
+    message: "Invocation deadline exceeded. The write was not sent and nothing was changed" });
+});
+
+test.each([401, 403])("raw write reports a definite HTTP %s as refused with nothing changed", async (status) => {
+  const f = fixture();
+  const result = await f.run(["write", ...patch(f)], [{ status, body: { message: "synthetic vendor reason" } }]);
+  expect(result.code).toBe(1);
+  expect(result.data.error.message).toBe(`Tenable refused the write with HTTP ${status} and nothing was changed: synthetic vendor reason`);
 });
 
 test.each([
@@ -385,16 +570,26 @@ test.each([
   expect(result.requests).toHaveLength(0);
 });
 
-test("raw write refuses access-control fields in the body before any request", async () => {
+test("a hosted raw write refuses access-control fields in the body before any request", async () => {
   const f = fixture();
+  f.env.TENABLE_AXI_HOSTED = "1";
   writeFileSync(f.body, JSON.stringify({ name: "Example", permissions: ["admin"] }));
   const result = await f.run(["write", ...patch(f)]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");
   expect(result.requests).toHaveLength(0);
 });
 
-test.each(["POST", "PUT", "PATCH", "DELETE"])("raw %s refuses nested ACLs before any request", async (method) => {
+test("raw write sends access-control fields in the body for the key's role to decide", async () => {
   const f = fixture();
+  writeFileSync(f.body, JSON.stringify({ name: "Example", permissions: ["admin"] }));
+  const result = await f.run(["write", ...patch(f)], [{ status: 200, body: {} }]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(String(result.requests[0]!.init.body))).toEqual({ name: "Example", permissions: ["admin"] });
+});
+
+test.each(["POST", "PUT", "PATCH", "DELETE"])("a hosted raw %s refuses nested ACLs before any request", async (method) => {
+  const f = fixture();
+  f.env.TENABLE_AXI_HOSTED = "1";
   writeFileSync(f.body, JSON.stringify({ nested: [{ acl: [] }] }));
   const result = await f.run(["write", "--method", method, "--path", "/shared-collections/example", "--body-file", f.body]);
   expect(result.data.error.code).toBe("VALIDATION_ERROR");

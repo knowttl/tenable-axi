@@ -171,7 +171,7 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
     }
     throw error;
   }
-  const context = { profile: profile.name, origin: profile.origin, readOnly: store.readOnly() || !profile.writes.allowWrites || !profile.writes.operations.length };
+  const context = { profile: profile.name, origin: profile.origin, readOnly: store.readOnly() || !store.access(profile).writes };
   const select = (record: Record<string, unknown>) => Object.fromEntries(fields.map((field) => [field, record[field] ?? null]));
   if (name === "hook") return select(context);
   const operation = name === "tag list" ? "inventory-tag-search" : "exposure-view-cards-search";
