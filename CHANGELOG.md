@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/knowttl/tenable-axi/compare/v0.1.10...v0.2.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* Without a write setting, named and raw writes now work from file and environment profiles, and raw writes may reach security administration routes outside hosted runs. Set writes.operations to [] to keep named writes off with raw writes on as before, set writes.allowWrites to false to turn both off, or set TENABLE_AXI_READ_ONLY=true to turn both off on any profile. A host keeps the old defaults by setting TENABLE_AXI_HOSTED=1 or TENABLE_AXI_CREDENTIAL_REVISION. An invalid TENABLE_AXI_SHOW_SECRETS value now fails with a file profile too. A 5xx answer to a write is now reported and journalled as OUTCOME_UNKNOWN instead of failed.
+
+### Features
+
+* let the key's Tenable role decide reads and writes, with optional restrictions and a secrets switch ([#69](https://github.com/knowttl/tenable-axi/issues/69)) ([83c3d3d](https://github.com/knowttl/tenable-axi/commit/83c3d3dafc99086f213f5f72047bd4922d78873c))
+
+
+### Bug Fixes
+
+* keep paging full offset pages when total is smaller than row count ([#61](https://github.com/knowttl/tenable-axi/issues/61)) ([97d8afe](https://github.com/knowttl/tenable-axi/commit/97d8afec6be8b3e82e116f8f8cf0b72dafedb197))
+* leave Codex config.toml untouched when installing hooks ([#68](https://github.com/knowttl/tenable-axi/issues/68)) ([fe34ffb](https://github.com/knowttl/tenable-axi/commit/fe34ffbfa52dad9194292e97db685cc26692655f))
+* list every command group for an unknown top-level command ([#64](https://github.com/knowttl/tenable-axi/issues/64)) ([301231c](https://github.com/knowttl/tenable-axi/commit/301231c00afb9255f28845427c597d835981c168))
+* treat export start commands as reads ([#67](https://github.com/knowttl/tenable-axi/issues/67)) ([d761415](https://github.com/knowttl/tenable-axi/commit/d76141534dbde0fab5930ffc094d6d94bf9b7a42))
+
 ## [0.1.10](https://github.com/knowttl/tenable-axi/compare/v0.1.9...v0.1.10) (2026-12-02)
 
 
