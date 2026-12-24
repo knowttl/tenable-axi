@@ -101,7 +101,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
   let transport: Transport | undefined;
   const authorizations = new WeakMap<object, string>();
   function sender(): Transport {
-    return transport ??= constructTransport({ keys: store.credentials(profile), origin: scope.origin }, {
+    return transport ??= constructTransport({ keys: store.credentials(profile), origin: scope.origin, withholdRefusal: access.withholdRefusal }, {
       bindings, fetch: dependencies.fetch,
       consumeWriteAuthorization(authorization, request) {
         if (!authorization || typeof authorization !== "object") return false;

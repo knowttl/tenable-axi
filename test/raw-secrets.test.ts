@@ -153,7 +153,7 @@ test("hides each line of NDJSON and runs the text rules over other text that ope
   expect(mixed.bytes.toString()).toBe(`${hidden}\r\n{not json} ?sig=${REDACTED}\n${REDACTED}\n${hidden}`);
   expect(mixed.stderr).toContain(SHOW_SECRETS_HINT);
   const text = await raw(fixture(open), "{not json} https://blob.invalid/?sv=1&sig=synthetic-signature#part");
-  expect(text.bytes.toString()).toBe(`{not json} https://blob.invalid/?sv=1&sig=${REDACTED}#part`);
+  expect(text.bytes.toString()).toBe(`{not json} https://blob.invalid/?sv=1&sig=${REDACTED}`);
 });
 
 test("never prints the tool's own key in a streamed answer, also split over two chunks, with the switch off and on", async () => {
@@ -186,7 +186,7 @@ test.each([
   [{ credentials: { username: "kept", password: "v1" } }, { credentials: { username: "kept", password: REDACTED } }],
   [{ client_id: "v1", client_secret: "" }, { client_id: REDACTED, client_secret: "" }],
   [{ note: "a?access_token=v1&b=2 token=v2;x Authorization: Bearer v3, X-ApiKeys: accessKey=v4; secretKey=v5\nnext https://blob.invalid/?sig=v6#frag" },
-    { note: `a?access_token=${REDACTED}&b=2 token=${REDACTED};x Authorization: Bearer ${REDACTED}, X-ApiKeys: ${REDACTED}\nnext https://blob.invalid/?sig=${REDACTED}#frag` }],
+    { note: `a?access_token=${REDACTED}&b=2 token=${REDACTED};x Authorization: Bearer ${REDACTED}, X-ApiKeys: ${REDACTED}\nnext https://blob.invalid/?sig=${REDACTED}` }],
 ])("hides vendor secret names and text forms: %j", (input, expected) => {
   const redactor = new SecretRedactor();
   expect(redactor.finish(redactor.payload(input))).toEqual({ value: expected, hidden: true });

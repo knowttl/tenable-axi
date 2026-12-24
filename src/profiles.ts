@@ -46,7 +46,7 @@ export function hostedRun(env: NodeJS.ProcessEnv): boolean {
 }
 
 // `allowWrites` is the on/off choice, and `writes` also needs a nonempty operation list when one is set.
-export type Access = Readonly<{ hosted: boolean; allowWrites: boolean; writes: boolean; operations?: readonly string[]; rawWrites: boolean; showSecrets: boolean }>;
+export type Access = Readonly<{ hosted: boolean; allowWrites: boolean; writes: boolean; operations?: readonly string[]; rawWrites: boolean; showSecrets: boolean; withholdRefusal: boolean }>;
 
 // Without a setting the Tenable key's own role decides what may be read and
 // written. A present setting only restricts, and TENABLE_AXI_READ_ONLY wins.
@@ -58,7 +58,9 @@ export function profileAccess(profile: SelectedProfile, env: NodeJS.ProcessEnv):
   return Object.freeze({ hosted, allowWrites, operations: operations && Object.freeze([...operations]),
     writes: allowWrites && (operations === undefined || operations.length > 0),
     rawWrites: !forced && !closed && (hosted || writes.allowWrites !== false),
-    showSecrets: secretsShown(profile, env) });
+    showSecrets: secretsShown(profile, env),
+    // A hosted run without the setting never printed Tenable's reason for a refused write.
+    withholdRefusal: hosted && profile.showSecrets === undefined });
 }
 
 export function secretsShown(profile: SelectedProfile, env: NodeJS.ProcessEnv): boolean {

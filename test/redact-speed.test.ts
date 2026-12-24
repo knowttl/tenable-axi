@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { redactJwts, redactPrivateKeys, SecretRedactor } from "../src/redact.js";
+import { redactErrorText, redactJwts, redactPrivateKeys, SecretRedactor } from "../src/redact.js";
 
 // The regular expressions the redactor used before the linear scans.
 const REDACTED = "***redacted***";
@@ -51,16 +51,27 @@ test("keeps text replacement fast with many registered secrets", () => {
   expect(redactor.text("synthetic-added-later")).toBe(REDACTED);
 });
 
-test("sorts the registered secrets once per change, not on every call", () => {
+test("hides secrets in output and error text in linear time on adversarial input", () => {
+  const own = { all: ["synthetic-key-0001"], first: ["synthetic-key-0001"] };
+  for (const unit of ["AccountKey=a;", "?sig=AccountKey=", "password: ", "X-ApiKeys: a\n", "Authorization: Bearer ", "eyJa.b.", "eyJa.b.c ", "-eyJa", "synthetic-key-0001"]) {
+    const input = unit.repeat(Math.ceil(400_000 / unit.length)), redactor = new SecretRedactor();
+    redactor.addCredential("synthetic-key-0001");
+    const started = performance.now();
+    redactor.payload(input);
+    redactErrorText(input, own);
+    expect(performance.now() - started, unit).toBeLessThan(3_000);
+  }
+});
+
+test("never sorts the registered secrets", () => {
   const redactor = new SecretRedactor();
   for (let i = 0; i < 100; i++) redactor.add(`synthetic-registered-secret-${i}`);
   redactor.text("warm");
   const sort = vi.spyOn(Array.prototype, "sort");
   for (let i = 0; i < 100; i++) redactor.text("ordinary text");
-  expect(sort).not.toHaveBeenCalled();
   redactor.add("synthetic-added-later");
   redactor.text("ordinary text");
-  expect(sort).toHaveBeenCalledTimes(1);
+  expect(sort).not.toHaveBeenCalled();
   sort.mockRestore();
 });
 

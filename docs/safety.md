@@ -36,6 +36,7 @@ See [raw API behavior](behavior.md#raw-api) for passthrough controls, immediate 
 CLI configuration never grants Tenable permissions or entitlements.
 HTTP 403 to a read returns `PERMISSION_DENIED` with “Not licensed or not permitted for this key” and documented privilege advice.
 A definite HTTP 401 or 403 to a write says Tenable refused the write and nothing was changed, with Tenable's redacted reason.
+In a hosted run without a `showSecrets` setting, a 403 to a write leaves Tenable's reason out.
 Inventory needs `EXPOSURE_MANAGEMENT.INVENTORY.INVENTORY.READ`.
 Inventory exports, including their creation, need the Basic [16] role or `EXPOSURE_MANAGEMENT.INVENTORY.INVENTORY.EXPORT`.
 Attack exports, including their creation, need the Basic [16] role or `EXPOSURE_MANAGEMENT.ATTACK_PATH.ATTACK_PATH.WRITE`.

@@ -61,6 +61,8 @@ Write previews always hide secrets, and the caller's own credential-named input 
 A host such as artium-axi sets `TENABLE_AXI_HOSTED=1`, and setting `TENABLE_AXI_CREDENTIAL_REVISION` marks a hosted run too.
 In a hosted run a profile without `writes` keeps named writes off, `allowWrites: true` without `operations` allows none, and environment profiles can neither write nor show secrets.
 Without `showSecrets`, a hosted raw answer prints as Tenable sent it, `showSecrets: false` hides its secrets, and named output always hides them unless the setting is `true`.
+Without `showSecrets`, named output and errors in a hosted run hide at least every value that version 0.1 hid, and a write refused with HTTP 403 leaves Tenable's own message out.
+The rules of 0.1 and the current rules each search the original text, and everything either finds is hidden.
 Hosted raw writes keep their existing rules, including the security administration path and body blocks.
 
 ## Selection and environment

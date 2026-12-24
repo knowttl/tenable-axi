@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
-import { credentialForms, redactSecretText, replaceForms } from "./redact.js";
+import { credentialForms, plainForms, redactErrorText } from "./redact.js";
 
 export const TENABLE_ORIGIN = "https://cloud.tenable.com";
 export type ApiKeys = Readonly<{ accessKey: string; secretKey: string }>;
@@ -36,7 +36,8 @@ export type Transport = {
   request(operation: string, options?: RequestOptions): Promise<{ status: number; body: unknown; contentType?: string | null }>;
 };
 export type PreparedRequest = Readonly<{ operation: string; method: string; url: string; body?: string; effect: "read" | "write" }>;
-export type TransportOptions = { keys: ApiKeys; origin?: string };
+// `withholdRefusal` leaves Tenable's own message out when it refuses a write with HTTP 403.
+export type TransportOptions = { keys: ApiKeys; origin?: string; withholdRefusal?: boolean };
 
 export class TransportError extends Error {
   constructor(readonly error: {
@@ -76,17 +77,13 @@ export function constructTransport(options: TransportOptions, dependencies: {
   if ((options.origin ?? TENABLE_ORIGIN) !== TENABLE_ORIGIN) {
     fail("CONFIG_INVALID", "Origin must be exactly https://cloud.tenable.com");
   }
-  const { accessKey, secretKey } = options.keys;
+  const { withholdRefusal } = options, { accessKey, secretKey } = options.keys;
   if ([accessKey, secretKey].some((key) => !key || /[\s\x00-\x1f\x7f;=,]/u.test(key))) {
     fail("CONFIG_INVALID", "API keys must be nonempty and contain no header delimiters or control characters");
   }
   const header = `accessKey=${accessKey}; secretKey=${secretKey}`;
-  const secrets = [accessKey, secretKey, header].flatMap(credentialForms).sort((a, b) => b.length - a.length);
-  const redact = (text: string): string => {
-    text = replaceForms(text, secrets, "[REDACTED]");
-    return redactSecretText(text, "[REDACTED]").replace(/(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi,
-      "[REDACTED]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
-  };
+  const own = { all: [accessKey, secretKey, header].flatMap(credentialForms), first: [accessKey, secretKey, header].flatMap(plainForms) };
+  const redact = (text: string): string => redactErrorText(text, own);
   // Snapshot caller-owned bindings and keys before the first asynchronous send.
   const bindings = Object.fromEntries(Object.entries(dependencies.bindings).map(([id, binding]) =>
     [id, { ...binding, query: [...binding.query], paging: [...(binding.paging ?? [])] }]));
@@ -318,7 +315,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
         redact(`Tenable answered the write with HTTP ${status}, so it may have been applied${reason ? `: ${reason}` : ""}`), operation,
         ["Read the target back before sending again; never replay"], { status });
       const message = record.effect === "write" && !record.vendorRead && (status === 401 || status === 403)
-        ? `Tenable refused the write with HTTP ${status} and nothing was changed: ${reason ?? (status === 403 ? "not licensed or not permitted for this key" : "check both SecretRefs")}`
+        ? `Tenable refused the write with HTTP ${status} and nothing was changed: ${(status === 403 && withholdRefusal ? undefined : reason) ?? (status === 403 ? "not licensed or not permitted for this key" : "check both SecretRefs")}`
         : status === 403 ? "Not licensed or not permitted for this key" : reason ?? `Tenable returned HTTP ${status}`;
       fail(code, redact(message), operation, [hint], { status,
         ...(lastRetryAfter === undefined ? {} : { retryAfter: lastRetryAfter }) });
