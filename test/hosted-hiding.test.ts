@@ -106,7 +106,7 @@ const PAIRS = [["synthetic?key/0001", "synthetic-secret-0002"], ["a-a-a", "a-a"]
 const headerOf = ([accessKey, secretKey]: readonly [string, string]) => `accessKey=${accessKey}; secretKey=${secretKey}`;
 const base64 = (text: string) => Buffer.from(text).toString("base64");
 type Forms = (secret: string) => string[];
-const replaceKeys = (text: string, pair: readonly [string, string], forms: Forms, marker: string) => [...pair.flatMap(forms), ...plainForms(headerOf(pair))]
+const replaceKeys = (text: string, pair: readonly [string, string], forms: Forms, marker: string, header: Forms = plainForms) => [...pair.flatMap(forms), ...header(headerOf(pair))]
   .sort((a, b) => b.length - a.length).reduce((result, form) => result.split(form).join(marker), text);
 const PRIVATE_KEYS = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g;
 const ERROR_SECRETS = /(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi;
@@ -128,7 +128,7 @@ const VERSIONS = {
   "0.2.2": {
     output: (text: string, pair: readonly [string, string]) => secondText(replaceKeys(text, pair, credentialForms, REDACTED), REDACTED),
     shown: (text: string, pair: readonly [string, string]) => replaceKeys(text, pair, credentialForms, REDACTED).replace(PRIVATE_KEYS, REDACTED).replace(SECOND_JWT, REDACTED),
-    error: (text: string, pair: readonly [string, string]) => cutError(secondText(replaceKeys(text, pair, credentialForms, "[REDACTED]"), "[REDACTED]").replace(ERROR_SECRETS, "[REDACTED]")),
+    error: (text: string, pair: readonly [string, string]) => cutError(secondText(replaceKeys(text, pair, credentialForms, "[REDACTED]", credentialForms), "[REDACTED]").replace(ERROR_SECRETS, "[REDACTED]")),
   },
 };
 
