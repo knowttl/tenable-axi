@@ -87,6 +87,13 @@ test("hides a value whose key name equals one of the caller's own secrets", () =
   expect(redactor.finish(redactor.payload("AccountKey=CANARY end")).value).toBe(`${REDACTED}=${REDACTED} end`);
 });
 
+// 0.2.2 registered the header without its base64 form, and the text around it can need that form.
+test("hides text whose pattern runs through the base64 form of the key header", () => {
+  const pair = ["t-to", "o-t-o-t"] as const, encoded = base64(headerOf(pair));
+  expect(tool(pair, true).output(`eyJhbGciOi.CANARY.${encoded} end`)).toBe(`${REDACTED} end`);
+  expect(tool(pair).output(`${encoded}refresh_token=,X-ApiKeys: CANARY`)).not.toContain("CANARY");
+});
+
 test("prints no error text past the place where 0.1 cut it", () => {
   const own = { all: [], first: [] };
   expect(redactErrorText(`AccountKey=${"a".repeat(989)} CANARY`, own)).toBe("AccountKey=[REDACTED]");
@@ -95,20 +102,24 @@ test("prints no error text past the place where 0.1 cut it", () => {
 });
 
 // 0.1 and 0.2.2 as they were: each rule replaced text before the next one ran.
-const PAIRS = [["synthetic?key/0001", "synthetic-secret-0002"], ["a-a-a", "a-a"], ["n-t-n-t-n", "t-n-t"]] as const;
+const PAIRS = [["synthetic?key/0001", "synthetic-secret-0002"], ["a-a-a", "a-a"], ["n-t-n-t-n", "t-n-t"], ["t-to", "o-t-o-t"]] as const;
 const headerOf = ([accessKey, secretKey]: readonly [string, string]) => `accessKey=${accessKey}; secretKey=${secretKey}`;
+const base64 = (text: string) => Buffer.from(text).toString("base64");
 type Forms = (secret: string) => string[];
-const replaceKeys = (text: string, pair: readonly [string, string], forms: Forms, marker: string) => [...pair, headerOf(pair)].flatMap(forms)
+const replaceKeys = (text: string, pair: readonly [string, string], forms: Forms, marker: string) => [...pair.flatMap(forms), ...plainForms(headerOf(pair))]
   .sort((a, b) => b.length - a.length).reduce((result, form) => result.split(form).join(marker), text);
 const PRIVATE_KEYS = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g;
 const ERROR_SECRETS = /(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi;
 const cutError = (text: string) => text.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
 const SECOND_PATTERNS = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi, /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi,
   /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
+const SECOND_JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g;
 const secondText = (text: string, marker: string) => SECOND_PATTERNS.reduce((result, pattern) => result.replace(pattern, `$1${marker}`),
-  text.replace(PRIVATE_KEYS, REDACTED).replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, REDACTED));
+  text.replace(PRIVATE_KEYS, REDACTED).replace(SECOND_JWT, REDACTED));
 const VERSIONS = {
   "0.1": {
+    // 0.1 had no showSecrets.
+    shown: (text: string) => text,
     output: (text: string, pair: readonly [string, string]) => replaceKeys(text, pair, plainForms, REDACTED).replace(PRIVATE_KEYS, REDACTED)
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)
       .replace(/(\bAccountKey=)[^;\s]+/gi, `$1${REDACTED}`).replace(/([?&]sig=)[^&\s]+/gi, `$1${REDACTED}`),
@@ -116,14 +127,16 @@ const VERSIONS = {
   },
   "0.2.2": {
     output: (text: string, pair: readonly [string, string]) => secondText(replaceKeys(text, pair, credentialForms, REDACTED), REDACTED),
+    shown: (text: string, pair: readonly [string, string]) => replaceKeys(text, pair, credentialForms, REDACTED).replace(PRIVATE_KEYS, REDACTED).replace(SECOND_JWT, REDACTED),
     error: (text: string, pair: readonly [string, string]) => cutError(secondText(replaceKeys(text, pair, credentialForms, "[REDACTED]"), "[REDACTED]").replace(ERROR_SECRETS, "[REDACTED]")),
   },
 };
 
 // The registry and the error path as the tool sets them up.
-function tool([accessKey, secretKey]: readonly [string, string]) {
-  const store = credentialStore({ home: "/nonexistent", env: { TENABLE_AXI_ACCESS_KEY: accessKey, TENABLE_AXI_SECRET_KEY: secretKey, TENABLE_AXI_HOSTED: "1" } });
+function tool([accessKey, secretKey]: readonly [string, string], show = false) {
+  const store = credentialStore({ home: "/nonexistent", env: { TENABLE_AXI_ACCESS_KEY: accessKey, TENABLE_AXI_SECRET_KEY: secretKey, ...show ? { TENABLE_AXI_SHOW_SECRETS: "true" } : { TENABLE_AXI_HOSTED: "1" } } });
   const keys = store.credentials(store.select(store.load().config));
+  if (store.redactor.showSecrets !== show) throw new Error("The secrets switch must follow the test");
   return {
     output: (text: string) => store.redactor.finish(store.redactor.payload(text) as string).value,
     async error(message: string): Promise<string> {
@@ -146,14 +159,14 @@ function mulberry32(seed: number) {
 const NAMES = ["password", "access_token", "Token", "accessKey", "api_key", "Authorization", "AccountKey", "sig", "X-ApiKeys", "note"];
 const SEPARATORS = ["=", ":", ": ", " = ", "\": \"", "='", "=\n", ":\n"];
 const PARTS = ["?sig=", "&SIG=", "AccountKey=", "Authorization: Bearer ", "X-ApiKeys: ", "https://files.invalid/x?a=1&sig=", "#password=", "#", "&", ";", ",", " ", "\n", "/", "\"", "'", "}", "{\"token\":\"",
-  "-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA\nPRIVATE KEY-----", "-----END PRIVATE KEY-----", "eyJa.b.", "eyJa.eyJb.", ".--", REDACTED, "[REDACTED]", "AAAA", "x".repeat(985)];
+  "-----BEGIN PRIVATE KEY-----", "-----BEGIN RSA\nPRIVATE KEY-----", "-----END PRIVATE KEY-----", "eyJa.b.", "eyJa.eyJb.", "eyJa.", ".", ".--", REDACTED, "[REDACTED]", "AAAA", "x".repeat(985)];
 
 test.each(Object.entries(VERSIONS))("hides every generated value that %s hid, in output, in errors and in errors inside results", async (version, before) => {
   const next = mulberry32(20261224), pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
-  const tools = PAIRS.map(tool);
-  const hidden = { output: 0, error: 0, errorInResult: 0 };
+  const tools = PAIRS.map((pair) => tool(pair)), showing = PAIRS.map((pair) => tool(pair, true));
+  const hidden = { output: 0, shown: 0, error: 0, errorInResult: 0 };
   for (let round = 0; round < 3_000; round++) {
-    const index = round % PAIRS.length, pair = PAIRS[index]!, own = [...pair, headerOf(pair), encodeURIComponent(headerOf(pair)), pair[0] + pair[0].slice(1)];
+    const index = round % PAIRS.length, pair = PAIRS[index]!, own = [...pair, headerOf(pair), encodeURIComponent(headerOf(pair)), base64(headerOf(pair)), pair[0] + pair[0].slice(1)];
     const canaries: string[] = [];
     const canary = () => { canaries.push(`CANARY${round}x${canaries.length}x`); return canaries.at(-1)!; };
     let text = "";
@@ -163,11 +176,12 @@ test.each(Object.entries(VERSIONS))("hides every generated value that %s hid, in
     }
     if (next() < 0.2) text = JSON.stringify({ [pick(NAMES)]: text });
     const wasError = before.error(text, pair), error = await tools[index]!.error(text);
-    const paths = { output: [before.output(text, pair), tools[index]!.output(text)], error: [wasError, error],
+    const paths = { output: [before.output(text, pair), tools[index]!.output(text)],
+      shown: [before.shown(text, pair), showing[index]!.output(text)], error: [wasError, error],
       errorInResult: [before.output(wasError, pair), tools[index]!.output(error)] } as const;
-    for (const path of ["output", "error", "errorInResult"] as const) {
+    for (const path of ["output", "shown", "error", "errorInResult"] as const) {
       // Only 0.1 sets where an error is cut, so text 0.2.2 cut off was not hidden.
-      if (version === "0.2.2" && path !== "output" && wasError.length === 1000) continue;
+      if (version === "0.2.2" && path.startsWith("error") && wasError.length === 1000) continue;
       const [was, now] = paths[path];
       for (const value of canaries) {
         if (was.includes(value)) continue;
@@ -176,7 +190,8 @@ test.each(Object.entries(VERSIONS))("hides every generated value that %s hid, in
       }
     }
   }
-  expect(Math.min(...Object.values(hidden))).toBeGreaterThan(400);
+  expect(Math.min(hidden.output, hidden.error, hidden.errorInResult)).toBeGreaterThan(400);
+  expect(hidden.shown).toBeGreaterThan(version === "0.1" ? -1 : 20);
 }, 30_000);
 
 const empty = { body: { categories: [], pagination: { total: 0, limit: 100, offset: 0 } } };
