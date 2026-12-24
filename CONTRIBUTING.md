@@ -28,6 +28,7 @@ Run `corepack pnpm run test:selective` for full validation before review.
 It runs `pnpm test`, then `spec:check` and `docs:check`.
 `pnpm test` builds the project, runs `lint` (which delegates to `typecheck`), and runs the full Vitest suite in an isolated environment with the process-tree network guard.
 Skipped, todo, and focused (`.only`) tests fail validation.
+The maintainer uses both full validation and an independent review before merging.
 After catalogue changes, follow the [documentation generation commands](#development-and-testing).
 Repeat changed async, clock, and I/O tests to detect leaks and order dependence.
 Live acceptance is a separate, explicitly authorized manual activity described in T13.
