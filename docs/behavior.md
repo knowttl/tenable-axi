@@ -70,6 +70,7 @@ Hosted runs also reject security administration fields in write bodies, such as 
 Outside hosted runs the key's role decides every raw write body field, including connector credentials such as `access_key` and `secret_key`.
 Named writes refuse body fields that set API keys on every run.
 An error before the request reaches the network says the write was not sent and nothing was changed, and a definite HTTP 401 or 403 says Tenable refused the write and nothing was changed.
+In a hosted run without a `showSecrets` setting, a 403 leaves Tenable's own message out.
 Raw writes perform a single send without a state read or no-op detection.
 An interrupted send or response, or a response that exceeds the byte limit after sending, can return `OUTCOME_UNKNOWN`.
 Read the target back before sending again after `OUTCOME_UNKNOWN`.

@@ -206,7 +206,7 @@ export async function rawCommand(argv: string[], store: ReturnType<typeof creden
   if (hosted && profile.source === "env-profile") throw new AxiError("Environment profiles cannot send writes", "WRITES_DISABLED", ["Select a file profile with --profile; run tenable-axi config path"]);
   if (!access.rawWrites) throw new AxiError("Writes are disabled by writes.allowWrites: false in the selected profile", "WRITES_DISABLED", ["Remove writes.allowWrites: false from the profile to let the key's Tenable role decide. No request was sent"]);
   if (keys !== undefined && !access.showSecrets) throw hiddenSecrets();
-  const transport = factory({ keys: store.credentials(profile), origin: profile.origin });
+  const transport = factory({ keys: store.credentials(profile), origin: profile.origin, withholdRefusal: access.withholdRefusal });
   if (keys === "user") await refuseOwnUser(transport, path);
   const hide = hosted ? profile.showSecrets === false : !access.showSecrets;
   // Outside hosted runs the caller's own input secrets never show in the printed answer.
