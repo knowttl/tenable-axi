@@ -2,6 +2,7 @@
 
 Use Node.js 24 or later and pnpm through Corepack.
 Run `corepack pnpm run test:selective` for full validation, including build, lint, typechecking, the full Vitest suite, `spec:check` and `docs:check`.
+The maintainer also uses an independent review before merging.
 See [development and testing](CONTRIBUTING.md#development-and-testing) for setup and individual commands.
 Do not add hosted checks for pull requests or pushes, and see [releases](CONTRIBUTING.md#releases) for the checks that gate publication.
 Read the canonical test-quality rules in the verification skill.
