@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/knowttl/tenable-axi/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* hide secrets beside placeholders, own keys in any escape case, and own keys in hosted raw output ([#70](https://github.com/knowttl/tenable-axi/issues/70)) ([e6e9f54](https://github.com/knowttl/tenable-axi/commit/e6e9f546ae9ae8398083f9b785828c31741a6f3a))
+
 ## [0.2.0](https://github.com/knowttl/tenable-axi/compare/v0.1.10...v0.2.0) (2026-12-24)
 
 
