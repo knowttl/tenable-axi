@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { REDACTED, redactSecretText, SecretRedactor } from "../src/redact.js";
+import { REDACTED, redactSecretText, replaceForms, SecretRedactor } from "../src/redact.js";
 
 // Text secret patterns against already hidden values, and the tool's own keys
 // in percent escapes of any case. Synthetic values only.
@@ -69,4 +69,30 @@ test("hides the tool's own key with percent escapes in mixed case, plain and bas
   for (let at = 0; at < bytes.length; at++) out.push(Buffer.from(scrub.push(bytes.subarray(at, at + 1))));
   out.push(Buffer.from(scrub.end()));
   expect(Buffer.concat(out).toString()).toBe(shown);
+});
+
+test.each(["%", "%2", "%2f", "%%", "100%a", "a%af"])("hides the tool's own key right after %s, in text and in a stream of any chunk size", (before) => {
+  const header = `accessKey=${"0a".repeat(32)}; secretKey=${"fe".repeat(32)}`;
+  for (const key of [header, "abc?def/ghi+1:2", "2f?bar>key/1+2", "key10?a>b/c+d~"]) {
+    const redactor = new SecretRedactor();
+    redactor.addCredential(key);
+    for (const form of [mixed(key), encodeURIComponent(key), mixed(Buffer.from(key).toString("base64"))]) {
+      const text = `x ${before}${form} ${before}`, shown = redactor.text(text);
+      expect(shown).toContain(`${before}${REDACTED}`);
+      expect(shown).not.toContain(form.slice(3, -8));
+      for (const size of [1, 2, 3, 7, text.length]) {
+        const scrub = redactor.stream(), out: Uint8Array[] = [];
+        for (let at = 0; at < text.length; at += size) out.push(scrub.push(Buffer.from(text.slice(at, at + size))));
+        expect(Buffer.concat([...out, scrub.end()]).toString()).toBe(shown);
+      }
+    }
+  }
+});
+
+test("matches percent escapes in any case and every other character exactly", () => {
+  expect(replaceForms("%2fbar%3F %2Fbar%3f", ["fbar%3F"], "[X]")).toBe("%2[X] %2Fbar%3f");
+  expect(replaceForms("100%Abc 100%abc", ["100%abc"], "[X]")).toBe("[X] [X]");
+  expect(replaceForms("a%3FB a%3fb A%3fb", ["a%3Fb"], "$&")).toBe("a%3FB $& A%3fb");
+  expect(replaceForms("\u{1F600}%3f\uD800%3F", ["\uD800%3f"], "[X]")).toBe("\u{1F600}%3f[X]");
+  expect(replaceForms("50%zz 50%ZZ", ["50%zz"], "[X]")).toBe("[X] 50%ZZ");
 });

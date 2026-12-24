@@ -41,19 +41,56 @@ export function redactSecretText(text: string, marker = REDACTED): string {
   return result;
 }
 
-// Percent escapes compare with their hex digits in any case. Upper-casing
-// them keeps every index, so a match in the copy is a match in the text.
-const upperEscapes = (text: string): string => text.includes("%") ? text.replace(/%[0-9a-f]{1,2}/gi, (escape) => escape.toUpperCase()) : text;
+// A form to find in text. Its percent escapes match with their hex digits in
+// any case, every other character exactly. The search looks for the longest
+// part without such digits, so the text itself is never rewritten to match.
+type Form = { text: string; anyCase: Set<number>; anchor: string; offset: number };
+
+const compiled = new Map<string, Form>();
+function compileForm(text: string): Form {
+  const known = compiled.get(text);
+  if (known) return known;
+  const anyCase = new Set<number>();
+  for (const { index } of text.matchAll(/%[0-9a-f]{2}/gi)) {
+    for (const at of [index + 1, index + 2]) if (/[a-f]/i.test(text[at]!)) anyCase.add(at);
+  }
+  let offset = 0, length = 0;
+  for (let start = 0, at = 0; at <= text.length; at++) {
+    if (at < text.length && !anyCase.has(at)) continue;
+    if (at - start > length) { offset = start; length = at - start; }
+    start = at + 1;
+  }
+  const form = { text, anyCase, anchor: text.slice(offset, offset + length), offset };
+  compiled.set(text, form);
+  return form;
+}
+
+// Whether the first characters of the form stand at this place in the text.
+function formAt(text: string, at: number, form: Form, size = form.text.length): boolean {
+  if (at < 0 || at + size > text.length) return false;
+  for (let index = 0; index < size; index++) {
+    const found = text[at + index]!, wanted = form.text[index]!;
+    if (found !== wanted && !(form.anyCase.has(index) && found.toLowerCase() === wanted.toLowerCase())) return false;
+  }
+  return true;
+}
+
+function indexOfForm(text: string, form: Form, from: number): number {
+  for (let at = text.indexOf(form.anchor, from + form.offset); at !== -1; at = text.indexOf(form.anchor, at + 1)) {
+    if (formAt(text, at - form.offset, form)) return at - form.offset;
+  }
+  return -1;
+}
 
 // Replaces every form, in the order given, each in one linear pass.
 export function replaceForms(text: string, forms: readonly string[], replacement: string): string {
   for (const form of forms) {
     if (!form.includes("%")) { text = text.split(form).join(replacement); continue; }
-    const haystack = upperEscapes(text), needle = upperEscapes(form);
+    const wanted = compileForm(form);
     let result = "", from = 0;
-    for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, from)) {
+    for (let at = indexOfForm(text, wanted, 0); at !== -1; at = indexOfForm(text, wanted, from)) {
       result += text.slice(from, at) + replacement;
-      from = at + needle.length;
+      from = at + form.length;
     }
     text = result + text.slice(from);
   }
@@ -199,17 +236,17 @@ export class SecretRedactor {
     const forms = [...this.secrets].map((secret) => Buffer.from(secret).toString("latin1")).sort((a, b) => b.length - a.length);
     const longest = forms[0]?.length ?? 0;
     const replace = (text: string) => replaceForms(text, forms, REDACTED);
-    const needles = forms.map(upperEscapes);
+    const needles = forms.map(compileForm);
     let held = "";
     return {
       push: (chunk) => {
         if (!longest) return chunk;
-        const text = held + Buffer.from(chunk).toString("latin1"), haystack = upperEscapes(text);
+        const text = held + Buffer.from(chunk).toString("latin1");
         // Hold back only a tail that could start a secret.
         let hold = 0;
         for (const form of needles) {
-          for (let size = Math.min(form.length - 1, text.length); size > hold; size--) {
-            if (haystack.endsWith(form.slice(0, size))) { hold = size; break; }
+          for (let size = Math.min(form.text.length - 1, text.length); size > hold; size--) {
+            if (formAt(text, text.length - size, form, size)) { hold = size; break; }
           }
         }
         let cut = text.length - hold;
@@ -217,7 +254,7 @@ export class SecretRedactor {
         for (let moved = true; moved;) {
           moved = false;
           for (const form of needles) {
-            const start = haystack.indexOf(form, Math.max(0, cut - form.length + 1));
+            const start = indexOfForm(text, form, Math.max(0, cut - form.text.length + 1));
             if (start !== -1 && start < cut) { cut = start; moved = true; }
           }
         }
