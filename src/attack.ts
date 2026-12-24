@@ -10,7 +10,7 @@ import { createTransport, TransportError, type Transport, type TransportOptions 
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const cursorSchema = z.strictObject({ version: z.literal(1), scope: z.string(), offset: integer,
   pending: z.array(z.record(z.string(), z.unknown())), exhausted: z.boolean(), total: integer.nullable(),
-  lastPage: z.string().nullable(), upstreamLimited: z.boolean() });
+  lastPage: z.string().nullable(), upstreamLimited: z.boolean(), hidden: z.array(z.array(z.union([z.string(), z.number().int().nonnegative()])).max(64)).max(4096).optional() });
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const maxCursor = 28 * 1024 * 1024;
 
@@ -131,7 +131,7 @@ export async function attackCommand(argv: string[], store: ReturnType<typeof cre
   if (saved && saved.scope !== scope) usage("Cursor belongs to a different profile, operation, filters, sort, or fields");
   const transport = transportFactory({ origin: profile.origin, keys: store.credentials(profile) });
   offset = saved?.offset ?? offset;
-  let pending = saved?.pending ?? [];
+  let pending = (saved ? store.redactor.unseal(saved.pending, saved.hidden) : []) as Record<string, unknown>[];
   let pendingIndex = 0;
   let exhausted = saved?.exhausted ?? false;
   let total = saved?.total ?? null;
@@ -143,10 +143,8 @@ export async function attackCommand(argv: string[], store: ReturnType<typeof cre
   let truncated = false;
   const invalid = (message: string): never => { throw new TransportError({ code: "RESPONSE_INVALID", message, operation }); };
   const preview = (value: unknown): unknown => {
-    if (typeof value === "string" && value.length > 1000 && !get("full")) {
-      truncated = true;
-      return `${value.slice(0, 1000)}... (truncated, ${value.length} chars total)`;
-    }
+    const cut = typeof value === "string" && !get("full") ? store.redactor.shorten(value) : undefined;
+    if (cut !== undefined) { truncated = true; return cut; }
     if (Array.isArray(value)) return value.map(preview);
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, preview(child)]));
     return value;
@@ -221,7 +219,10 @@ export async function attackCommand(argv: string[], store: ReturnType<typeof cre
   pending = pending.slice(pendingIndex);
   const complete = exhausted && !pending.length && !upstreamLimited && !failure && !reason;
   const resume = !complete && (pending.length > 0 || !exhausted);
-  const cursor = resume ? Buffer.from(JSON.stringify({ version: 1, scope, offset, pending, exhausted, total, lastPage, upstreamLimited })).toString("base64url") : undefined;
+  // Hidden values enter the cursor as the placeholder, with their places listed.
+  const sealed = store.redactor.seal(pending);
+  const cursor = resume ? Buffer.from(JSON.stringify({ version: 1, scope, offset, pending: sealed.value, exhausted, total, lastPage, upstreamLimited,
+    ...(sealed.hidden.length ? { hidden: sealed.hidden } : {}) })).toString("base64url") : undefined;
   if (cursor && cursor.length > maxCursor) invalid("Continuation exceeds its byte bound; narrow the selected fields or filters");
   const command = (excluded: string[]) => ["tenable-axi", name, ...[...flags].flatMap(([flag, values]) => excluded.includes(flag) ? []
     : values.flatMap((value) => [flag, ...(booleans.includes(flag) ? [] : [JSON.stringify(value)])]))].join(" ");

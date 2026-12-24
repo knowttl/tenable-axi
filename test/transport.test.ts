@@ -252,7 +252,7 @@ test("cancelling retry backoff prevents another request", async () => {
 
 test.each([429, 502, 503, 504])("authorized writes returning HTTP %i are never replayed", async (status) => {
   const fake = fakeTransport([{ status, headers: { "retry-after": "1" } }], bindings, { allowWrites: true });
-  await expect(fake.transport.request("write")).rejects.toMatchObject({ error: { code: status === 429 ? "RATE_LIMITED" : "REQUEST_FAILED", status } });
+  await expect(fake.transport.request("write")).rejects.toMatchObject({ error: { code: status === 429 ? "RATE_LIMITED" : "OUTCOME_UNKNOWN", status } });
   expect(fake.requests).toHaveLength(1);
 });
 

@@ -66,7 +66,9 @@ Use `raw write --method POST|PUT|PATCH|DELETE --path <path>` to send a mutation,
 `raw write` sends immediately with the selected profile's keys, without a preview, operation list, host approval or an audit journal.
 The former `--execute`, `--dry-run`, `--confirm` and `--intent-id` flags are rejected as unknown with `VALIDATION_ERROR` before any upstream request.
 `writes.allowWrites: false` and the [`TENABLE_AXI_READ_ONLY` override](configuration.md#selection-and-environment) refuse raw writes, and hosted runs refuse them from environment profiles.
-Hosted runs also reject security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`, and outside hosted runs the key's role decides them.
+Hosted runs also reject security administration fields in write bodies, such as `acl`, `permissions`, `roles`, `credentials` and `api_keys`.
+Outside hosted runs the key's role decides every raw write body field, including connector credentials such as `access_key` and `secret_key`.
+Named writes refuse body fields that set API keys on every run.
 An error before the request reaches the network says the write was not sent and nothing was changed, and a definite HTTP 401 or 403 says Tenable refused the write and nothing was changed.
 Raw writes perform a single send without a state read or no-op detection.
 An interrupted send or response, or a response that exceeds the byte limit after sending, can return `OUTCOME_UNKNOWN`.

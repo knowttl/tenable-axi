@@ -38,9 +38,9 @@ No design research or automated test uses a live tenant or credential.
 |---|---|
 | Runtime | TypeScript, strict ESM, `axi-sdk-js`, `@toon-format/toon`, and zod; minimum Node.js version in [package.json](../package.json). |
 | API client | Thin hand-written `fetch` transport; generate compile-time types only from pinned OpenAPI bytes. |
-| Coverage | 50 approved operations: 31 reads and 19 writes; 310 blocked across three specs. |
+| Coverage | 50 approved operations: 36 reads and 14 writes; 310 blocked across three specs. |
 | Writes | The key's Tenable role decides what it may write unless a profile restricts it. Named writes keep preview, exact-target confirmation, and journal. |
-| Export jobs | All five creation operations are writes; status, lists, and downloads are reads. |
+| Export jobs | All five creation operations are reads that keep preview and confirmation; status, lists, and downloads are reads. |
 | Region | Exact commercial origin only; no alternate-origin flag or redirect. |
 | Hosted use | Shipped strict credential schema and importable catalogue for later artium-axi integration. |
 | Raw API | Captain-approved 2026-11-09 for validated paths on the exact origin. Captain-amended 2026-11-30 to send raw writes immediately through the [raw transport branch](#transport-contract). See [raw API behavior](behavior.md#raw-api) for the passthrough controls and [mutation coordinator](#mutation-coordinator) for the named-write gates. |

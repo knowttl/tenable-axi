@@ -95,7 +95,7 @@ A profile's `writes.allowWrites: false` or `writes.operations` list restricts th
 `TENABLE_AXI_READ_ONLY=1` or `true` forces read-only, including for `raw write`.
 An empty or malformed value fails closed with `CONFIG_INVALID`.
 Export downloads read remotely but create a local file at an explicit new output path; `setup hooks` changes local integration files and needs explicit installation intent.
-Secret values Tenable returns show as `***redacted***` unless the profile sets `showSecrets: true`, and routes that create or show the tool's own keys are refused.
+Secret values Tenable returns show as `***redacted***` unless the profile sets `showSecrets: true`, or `TENABLE_AXI_SHOW_SECRETS=true` is set for an environment profile, and routes that create or show the tool's own keys are refused.
 Raw HTTP is available through `raw get` and `raw write` on validated paths, and raw JSON answers hide secret fields with the notice on stderr.
 
 ## Help and failures

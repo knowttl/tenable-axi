@@ -63,3 +63,27 @@ test("sorts the registered secrets once per change, not on every call", () => {
   expect(sort).toHaveBeenCalledTimes(1);
   sort.mockRestore();
 });
+
+test("decides a raw answer from each new chunk only, in linear time", async () => {
+  const { localFixture } = await import("./support/local-cli.js");
+  const { fakeTransport, syntheticKeys } = await import("./support/fake-tenable.js");
+  const { main } = await import("../src/cli.js");
+  const local = localFixture();
+  try {
+    Object.assign(local.env, { TENABLE_AXI_ACCESS_KEY: syntheticKeys.accessKey, TENABLE_AXI_SECRET_KEY: syntheticKeys.secretKey });
+    const space = Buffer.from(" ");
+    const stream = new ReadableStream<Uint8Array>({ start(controller) {
+      for (let i = 0; i < 100_000; i++) controller.enqueue(space);
+      controller.enqueue(Buffer.from('{"id":1}'));
+      controller.close();
+    } });
+    const upstream = fakeTransport([{ stream, headers: { "content-type": "application/json" } }], {});
+    vi.stubGlobal("fetch", upstream.fetch);
+    const chunks: Uint8Array[] = [];
+    const started = performance.now();
+    await main(["raw", "get", "--path", "/api/v1/example"], { credentials: { home: local.home, env: local.env },
+      stdout: { write: () => true }, stderr: { write: () => true }, rawOutput: (chunk) => { chunks.push(chunk); } });
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(Buffer.concat(chunks).toString().trim()).toBe('{"id":1}');
+  } finally { local.cleanup(); vi.unstubAllGlobals(); process.exitCode = 0; }
+});

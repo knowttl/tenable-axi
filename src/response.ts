@@ -93,10 +93,8 @@ export async function responseCommand(argv: string[], store: ReturnType<typeof c
   let truncated = false;
   const preview = (value: unknown): unknown => {
     if (typeof value === "string") value = store.redactor.payload(value);
-    if (typeof value === "string" && value.length > 1000 && !get("full")) {
-      truncated = true;
-      return `${value.slice(0, 1000)}... (truncated, ${value.length} chars total)`;
-    }
+    const cut = typeof value === "string" && !get("full") ? store.redactor.shorten(value) : undefined;
+    if (cut !== undefined) { truncated = true; return cut; }
     if (Array.isArray(value)) return value.map(preview);
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, preview(child)]));
     return value;

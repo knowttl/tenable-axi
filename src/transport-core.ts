@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
+import { redactSecretText } from "./redact.js";
 
 export const TENABLE_ORIGIN = "https://cloud.tenable.com";
 export type ApiKeys = Readonly<{ accessKey: string; secretKey: string }>;
@@ -84,7 +85,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
     [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]).sort((a, b) => b.length - a.length);
   const redact = (text: string): string => {
     for (const secret of secrets) text = text.split(secret).join("[REDACTED]");
-    return text.replace(/(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi,
+    return redactSecretText(text, "[REDACTED]").replace(/(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi,
       "[REDACTED]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 1000);
   };
   // Snapshot caller-owned bindings and keys before the first asynchronous send.
@@ -313,6 +314,10 @@ export function constructTransport(options: TransportOptions, dependencies: {
         : status === 403 ? record.permissionHelp : status === 404 ? "Check the resource identifier and operation scope"
           : status === 429 ? "Retry after the reported delay; narrow reads to reduce requests" : record.validationHelp;
       const reason = errorMessage(text!);
+      // A server error to a write says nothing about whether it was applied.
+      if (record.effect === "write" && !record.vendorRead && status >= 500) fail("OUTCOME_UNKNOWN",
+        redact(`Tenable answered the write with HTTP ${status}, so it may have been applied${reason ? `: ${reason}` : ""}`), operation,
+        ["Read the target back before sending again; never replay"], { status });
       const message = record.effect === "write" && !record.vendorRead && (status === 401 || status === 403)
         ? `Tenable refused the write with HTTP ${status} and nothing was changed: ${reason ?? (status === 403 ? "not licensed or not permitted for this key" : "check both SecretRefs")}`
         : status === 403 ? "Not licensed or not permitted for this key" : reason ?? `Tenable returned HTTP ${status}`;

@@ -85,7 +85,7 @@ For named writes, preview first, then pass `--execute --confirm '<exact preview 
 Review the [raw write controls](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#raw-api) before sending a passthrough request.
 A durable redacted journal records named-command intent before sending.
 On `OUTCOME_UNKNOWN`, read the target back before sending again and never replay the original request.
-Secret values Tenable returns are shown as `***redacted***` unless the profile sets `showSecrets: true`.
+Secret values Tenable returns are shown as `***redacted***` unless the profile sets `showSecrets: true`, or `TENABLE_AXI_SHOW_SECRETS=true` is set for an environment profile.
 Credentials use environment/file SecretRefs, never inline secrets or arguments.
 Routes that create or show the keys this tool uses stay refused, and raw HTTP is limited to validated paths on the exact origin.
 See [write safety](https://github.com/knowttl/tenable-axi/blob/main/docs/safety.md) and the [permission ledger](https://github.com/knowttl/tenable-axi/blob/main/docs/design.md#complete-operation-ledger).

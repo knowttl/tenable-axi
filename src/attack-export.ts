@@ -7,6 +7,7 @@ import { exportStatus } from "./export-wait.js";
 import type { credentialStore } from "./profiles.js";
 import { createTransport, TransportError, type Transport, type TransportOptions } from "./transport.js";
 import { createWriteCoordinator, type WriteCoordinatorOptions } from "./writes.js";
+import { SHOW_SECRETS_HINT } from "./redact.js";
 
 export type WriteCoordinatorFactory = (options: WriteCoordinatorOptions) => ReturnType<typeof createWriteCoordinator>;
 
@@ -76,10 +77,8 @@ export async function attackExportCommand(argv: string[], store: ReturnType<type
     if (result.kind !== "success") {
       let truncated = false;
       const previewText = (value: unknown): unknown => {
-        if (typeof value === "string" && value.length > 1000 && !get("full")) {
-          truncated = true;
-          return `${value.slice(0, 1000)}... (truncated, ${value.length} chars total)`;
-        }
+        const cut = typeof value === "string" && !get("full") ? store.redactor.shorten(value) : undefined;
+        if (cut !== undefined) { truncated = true; return cut; }
         if (Array.isArray(value)) return value.map(previewText);
         if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, previewText(child)]));
         return value;
@@ -108,7 +107,10 @@ export async function attackExportCommand(argv: string[], store: ReturnType<type
       }
       throw error;
     });
-    try { return { file: project({ id: get("id"), ...saveExport(response.body, output!, store.redactor, operation) }) }; }
+    try {
+      const saved = saveExport(response.body, output!, store.redactor, operation);
+      return { file: project({ id: get("id"), ...saved.file }), ...(saved.hidden ? { help: [SHOW_SECRETS_HINT] } : {}) };
+    }
     catch { throw new TransportError({ code: "EXPORT_FILE_INVALID", message: "Export could not be validated, redacted or saved within 128 MiB to a new file", operation }); }
   }
   const status = await exportStatus(transport, operation, get("id")!, (body) => decode(body, get("id")!), !!get("wait"));

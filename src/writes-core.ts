@@ -231,7 +231,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
       const upstream = error instanceof TransportError ? error : undefined;
       const status = upstream?.error.status;
       const unknown = upstream?.error.code === "OUTCOME_UNKNOWN" || status === undefined;
-      append("outcome", unknown ? "OUTCOME_UNKNOWN" : status! >= 200 && status! < 300 ? "SUCCESS" : "FAILED", status);
+      append("outcome", unknown ? "OUTCOME_UNKNOWN" : status! >= 200 && status! < 300 ? "SUCCESS" : "FAILED", unknown ? undefined : status);
       if (unknown) fail("OUTCOME_UNKNOWN", "Mutation may have been applied; never replay this intent", operation, definition!.readBackHelp, auditId);
       throw new TransportError({ ...upstream!.error, auditId }, upstream!.help);
     }

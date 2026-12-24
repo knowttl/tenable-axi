@@ -329,9 +329,12 @@ test.each(["api_keys", "accessKey", "secret_key"])("a named write never sets API
 
 test.each([429, 503])("write HTTP %i is recorded and never retried", async (status) => {
   const client = coordinator([{ body: state }, { body: state }, { status, body: { message: "refused" } }]);
-  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: { status, auditId: expect.any(String) } });
+  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: {
+    code: status === 429 ? "RATE_LIMITED" : "OUTCOME_UNKNOWN", auditId: expect.any(String) } });
   expect(client.requests.map(({ init }) => init.method)).toEqual(["GET", "GET", "PUT"]);
-  expect(records()[1]).toMatchObject({ result: "FAILED", status });
+  // A server error says nothing about whether the write was applied.
+  expect(records()[1]).toEqual(expect.objectContaining(status === 429 ? { result: "FAILED", status } : { result: "OUTCOME_UNKNOWN" }));
+  if (status === 503) expect(records()[1]).not.toHaveProperty("status");
 });
 
 test("previews redact credentials and journals exclude request and response bodies", async () => {
