@@ -12,11 +12,106 @@ const KEY_SIBLING = /^(?:linked|(?:scanner|sensor)[_-]?(?:id|uuid))$/i;
 const TEXT_SECRETS: readonly RegExp[] = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi,
   /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi, /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
 
+// Names a multi-value pattern such as X-ApiKeys: may carry before a placeholder.
+const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth|bearer)_token|password|accountkey|sig)$/i;
+
+// A text pattern leaves a value alone that is already hidden, by Tenable or
+// by the registry, so the notice follows only new hidden values. A single
+// value must be exactly a placeholder, optionally quoted. In a multi-value
+// pattern every part must be a placeholder or a known name with one. Anything
+// else is hidden as before.
+const alreadyHidden = (value: string, marker: string, parts: boolean): boolean => {
+  const exact = (text: string): boolean => {
+    const bare = text.length > 1 && (text[0] === "\"" || text[0] === "'") && text.at(-1) === text[0] ? text.slice(1, -1) : text;
+    return bare === REDACTED || bare === "[REDACTED]" || bare === marker;
+  };
+  if (!parts) return exact(value);
+  const pieces = value.split(/[\s;,]+/).filter(Boolean);
+  return pieces.length > 0 && pieces.every((piece) => {
+    const at = piece.indexOf("=");
+    return exact(piece) || at > 0 && KNOWN_NAME.test(piece.slice(0, at)) && exact(piece.slice(at + 1));
+  });
+};
+
 // Vendor text such as an error reason, with private key blocks, JWTs and secrets in text hidden.
 export function redactSecretText(text: string, marker = REDACTED): string {
   let result = redactJwts(redactPrivateKeys(text));
-  for (const pattern of TEXT_SECRETS) result = result.replace(pattern, `$1${marker}`);
+  for (const pattern of TEXT_SECRETS) result = result.replace(pattern,
+    (match, prefix: string) => alreadyHidden(match.slice(prefix.length), marker, /^X-ApiKeys/i.test(prefix)) ? match : `${prefix}${marker}`);
   return result;
+}
+
+// A form to find in text. Its percent escapes match with their hex digits in
+// any case, every other character exactly. The search looks for the longest
+// part without such digits, so the text itself is never rewritten to match.
+type Form = { text: string; anyCase: Set<number>; anchor: string; offset: number };
+
+const compiled = new Map<string, Form>();
+function compileForm(text: string): Form {
+  const known = compiled.get(text);
+  if (known) return known;
+  const anyCase = new Set<number>();
+  for (const { index } of text.matchAll(/%[0-9a-f]{2}/gi)) {
+    for (const at of [index + 1, index + 2]) if (/[a-f]/i.test(text[at]!)) anyCase.add(at);
+  }
+  let offset = 0, length = 0;
+  for (let start = 0, at = 0; at <= text.length; at++) {
+    if (at < text.length && !anyCase.has(at)) continue;
+    if (at - start > length) { offset = start; length = at - start; }
+    start = at + 1;
+  }
+  const form = { text, anyCase, anchor: text.slice(offset, offset + length), offset };
+  compiled.set(text, form);
+  return form;
+}
+
+// Whether the first characters of the form stand at this place in the text.
+function formAt(text: string, at: number, form: Form, size = form.text.length): boolean {
+  if (at < 0 || at + size > text.length) return false;
+  for (let index = 0; index < size; index++) {
+    const found = text[at + index]!, wanted = form.text[index]!;
+    if (found !== wanted && !(form.anyCase.has(index) && found.toLowerCase() === wanted.toLowerCase())) return false;
+  }
+  return true;
+}
+
+function indexOfForm(text: string, form: Form, from: number): number {
+  for (let at = text.indexOf(form.anchor, from + form.offset); at !== -1; at = text.indexOf(form.anchor, at + 1)) {
+    if (formAt(text, at - form.offset, form)) return at - form.offset;
+  }
+  return -1;
+}
+
+// Replaces every form, in the order given, each in one linear pass.
+export function replaceForms(text: string, forms: readonly string[], replacement: string): string {
+  for (const form of forms) {
+    if (!form.includes("%")) { text = text.split(form).join(replacement); continue; }
+    const wanted = compileForm(form);
+    let result = "", from = 0;
+    for (let at = indexOfForm(text, wanted, 0); at !== -1; at = indexOfForm(text, wanted, from)) {
+      result += text.slice(from, at) + replacement;
+      from = at + form.length;
+    }
+    text = result + text.slice(from);
+  }
+  return text;
+}
+
+// The forms of the tool's own key that output never shows: plain,
+// JSON-escaped and percent-encoded, and for a key of at least eight
+// characters its base64 and base64url forms in each of the three byte
+// alignments, so they are found inside longer encoded text too, also
+// percent-encoded or JSON-escaped.
+export function credentialForms(secret: string): string[] {
+  const forms = [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []];
+  if (secret.length < MIN_REGISTERED_SECRET) return forms;
+  const bytes = Buffer.from(secret);
+  for (const offset of [0, 1, 2]) {
+    const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
+      .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
+    forms.push(core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/"));
+  }
+  return forms;
 }
 
 type RawJson = { rawJSON: string };
@@ -74,18 +169,9 @@ export class SecretRedactor {
     this.sorted = undefined;
   }
 
-  // Base64 and base64url forms of the tool's own keys, in each of the three
-  // byte alignments, so they are found inside longer encoded text too, also
-  // URL-encoded or JSON-escaped.
   addCredential(secret: string | undefined): void {
-    this.add(secret);
-    if (!secret || secret.length < MIN_REGISTERED_SECRET) return;
-    const bytes = Buffer.from(secret);
-    for (const offset of [0, 1, 2]) {
-      const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
-        .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
-      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/")]) this.secrets.add(form);
-    }
+    if (!secret) return;
+    for (const form of credentialForms(secret)) this.secrets.add(form);
     this.sorted = undefined;
   }
 
@@ -100,8 +186,7 @@ export class SecretRedactor {
 
   text(value: string): string {
     this.sorted ??= [...this.secrets].sort((a, b) => b.length - a.length);
-    for (const secret of this.sorted) value = value.split(secret).join(REDACTED);
-    return value;
+    return replaceForms(value, this.sorted, REDACTED);
   }
 
   value(value: unknown): unknown {
@@ -150,7 +235,8 @@ export class SecretRedactor {
   stream(): { push(chunk: Uint8Array): Uint8Array; end(): Uint8Array } {
     const forms = [...this.secrets].map((secret) => Buffer.from(secret).toString("latin1")).sort((a, b) => b.length - a.length);
     const longest = forms[0]?.length ?? 0;
-    const replace = (text: string) => { for (const form of forms) text = text.split(form).join(REDACTED); return text; };
+    const replace = (text: string) => replaceForms(text, forms, REDACTED);
+    const needles = forms.map(compileForm);
     let held = "";
     return {
       push: (chunk) => {
@@ -158,17 +244,17 @@ export class SecretRedactor {
         const text = held + Buffer.from(chunk).toString("latin1");
         // Hold back only a tail that could start a secret.
         let hold = 0;
-        for (const form of forms) {
-          for (let size = Math.min(form.length - 1, text.length); size > hold; size--) {
-            if (text.endsWith(form.slice(0, size))) { hold = size; break; }
+        for (const form of needles) {
+          for (let size = Math.min(form.text.length - 1, text.length); size > hold; size--) {
+            if (formAt(text, text.length - size, form, size)) { hold = size; break; }
           }
         }
         let cut = text.length - hold;
         // Move the cut before any secret it would split, until none is split.
         for (let moved = true; moved;) {
           moved = false;
-          for (const form of forms) {
-            const start = text.indexOf(form, Math.max(0, cut - form.length + 1));
+          for (const form of needles) {
+            const start = indexOfForm(text, form, Math.max(0, cut - form.text.length + 1));
             if (start !== -1 && start < cut) { cut = start; moved = true; }
           }
         }

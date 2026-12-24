@@ -170,7 +170,7 @@ export async function rawCommand(argv: string[], store: ReturnType<typeof creden
   if (argv[1] === "get") {
     const profile = store.select(store.load(get("config")).config, get("profile"));
     const access = store.access(profile), out = get("out");
-    // A hosted run without the setting prints the answer exactly as it always did.
+    // A hosted run without the setting prints the answer as it always did, except for the tool's own keys.
     const hide = hosted ? profile.showSecrets === false : !access.showSecrets;
     // An answer that is a secret as a whole needs showSecrets unless it goes only to a new private file.
     if (!access.showSecrets && !out && keys !== undefined) throw hiddenSecrets();
@@ -178,7 +178,8 @@ export async function rawCommand(argv: string[], store: ReturnType<typeof creden
     if (keys === "user") await refuseOwnUser(transport, path);
     let fd: number | undefined;
     let completed = false;
-    const screened = !out && (hide || !hosted) ? screen(output, notice, store.redactor, hide) : undefined;
+    // The tool's own keys never show, in hosted runs too.
+    const screened = !out ? screen(output, notice, store.redactor, hide) : undefined;
     try {
       const response = await transport.request("raw-get", { raw: { method: "GET", path }, query, ...screened ?? { rawOutput: async (contentType, signal) => {
         if (out) fd = openSync(out, "wx", 0o600);
@@ -209,14 +210,10 @@ export async function rawCommand(argv: string[], store: ReturnType<typeof creden
   const hide = hosted ? profile.showSecrets === false : !access.showSecrets;
   // Outside hosted runs the caller's own input secrets never show in the printed answer.
   if (!hosted) store.redactor.callerSecrets(body);
-  const screened = hide || !hosted ? screen(output, notice, store.redactor, hide) : undefined;
+  const screened = screen(output, notice, store.redactor, hide);
   try {
-    const response = await transport.request("raw-write", { raw: { method, path }, query, body, ...screened ?? {
-      rawOutput: async (contentType, signal) => {
-        await output(new Uint8Array(), contentType, signal);
-        return (chunk) => output(chunk, contentType, signal);
-      } } });
-    if (screened?.withheld()) throw withheld(`Tenable accepted the write with HTTP ${response.status}, but its answer is over ${PARSE_LIMIT / 1024 / 1024} MiB, too large to search for secrets, and was not printed`);
+    const response = await transport.request("raw-write", { raw: { method, path }, query, body, ...screened });
+    if (screened.withheld()) throw withheld(`Tenable accepted the write with HTTP ${response.status}, but its answer is over ${PARSE_LIMIT / 1024 / 1024} MiB, too large to search for secrets, and was not printed`);
   } catch (error) {
     if (!wasNotSent(error)) throw error;
     const { error: details, help } = error as TransportError;

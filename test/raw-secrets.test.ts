@@ -221,3 +221,27 @@ test("a cursor holds no internal mark and a resumed run still shows hidden value
   second.showSecrets = true;
   expect(second.finish(second.unseal(sealed.value, sealed.hidden))).toMatchObject({ hidden: false });
 });
+
+const mixedEscapes = (text: string) => encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (escape, at: number) => at % 2 ? escape.toLowerCase() : escape);
+
+test("never prints the tool's own keys in raw output of a hosted run without the setting, and leaves other bytes as main did", async () => {
+  const keys = { TENABLE_AXI_ACCESS_KEY: "synthetic?access>key/1", TENABLE_AXI_SECRET_KEY: "synthetic?secret>key+2" };
+  const echo = `{"echo":"${keys.TENABLE_AXI_SECRET_KEY} ${mixedEscapes(keys.TENABLE_AXI_ACCESS_KEY)} ${Buffer.from(keys.TENABLE_AXI_SECRET_KEY).toString("base64")}","password":"synthetic-vendor-password"}`;
+  const f = fixture({}, { ...keys, TENABLE_AXI_HOSTED: "1" });
+  const result = await raw(f, echo);
+  expect(result.bytes.toString()).toBe(`{"echo":"${REDACTED} ${REDACTED} ${REDACTED}g==","password":"synthetic-vendor-password"}`);
+  expect(result.stderr).not.toContain(SHOW_SECRETS_HINT);
+  const plain = await raw(fixture({}, { TENABLE_AXI_HOSTED: "1" }));
+  expect(plain.bytes.toString()).toBe(secretAnswer);
+});
+
+test("error texts hide the tool's own keys with mixed-case escapes and in base64 before they are cut", async () => {
+  const keys = { TENABLE_AXI_ACCESS_KEY: "synthetic?access>key/1", TENABLE_AXI_SECRET_KEY: "synthetic?secret>key+2" };
+  const encoded = Buffer.from(keys.TENABLE_AXI_SECRET_KEY).toString("base64");
+  const message = `${"x".repeat(990)} ${mixedEscapes(keys.TENABLE_AXI_SECRET_KEY)} ${encoded}`;
+  const result = await fixture({}, keys).run(["asset", "list"], [{ status: 400, body: { message: `bad ${mixedEscapes(keys.TENABLE_AXI_ACCESS_KEY)} ${encoded} ${message}` } }]);
+  const text = JSON.stringify(result.data);
+  expect(text).toContain("bad [REDACTED] [REDACTED]");
+  expect(text).not.toMatch(/%3[fF]|%3[eE]/);
+  expect(text).not.toContain(encoded.slice(0, 12));
+});
