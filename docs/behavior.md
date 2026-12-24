@@ -77,7 +77,8 @@ The content type of a successful raw answer is reported on stderr, defaulting to
 While secrets are hidden, an answer on stdout that is a JSON object or array has its secret fields hidden with the same rule as other answers, and the notice naming `showSecrets` goes to stderr so stdout stays parseable JSON.
 Such an answer keeps its exact bytes when nothing in it was hidden, and one over 20 MiB is not printed but refused with `BYTE_BUDGET_EXCEEDED` and a hint to use `--out`.
 Any other answer streams unchanged and is not searched for secret fields.
-With `showSecrets: true` the answer streams unchanged, as before.
+With `showSecrets: true`, and in a hosted run without the setting, the answer streams unchanged as before.
+In every case stdout never shows the tool's own keys, in plain, JSON-escaped, percent-encoded with any case of hex digits, base64 or base64url form.
 `raw get --out <new-file>` saves the exact bytes to a new private file and returns metadata, and an incomplete file is removed.
 Responses are bounded at 128 MiB and share the transport deadline and request budget; errors after streaming starts go to stderr, so stdout can contain a partial response.
 

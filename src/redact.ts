@@ -12,26 +12,69 @@ const KEY_SIBLING = /^(?:linked|(?:scanner|sensor)[_-]?(?:id|uuid))$/i;
 const TEXT_SECRETS: readonly RegExp[] = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi,
   /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi, /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
 
+// Names a multi-value pattern such as X-ApiKeys: may carry before a placeholder.
+const KNOWN_NAME = /^(?:accesskey|secretkey|token|(?:access|id|refresh|auth|bearer)_token|password|accountkey|sig)$/i;
+
 // A text pattern leaves a value alone that is already hidden, by Tenable or
-// by the registry, so the notice follows only new hidden values.
-const alreadyHidden = (value: string, marker: string): boolean => {
-  const placeholders = [REDACTED, "[REDACTED]", marker];
-  return placeholders.some((placeholder) => value.includes(placeholder))
-    && placeholders.reduce((rest, placeholder) => rest.replaceAll(placeholder, ""), value).replace(/\b\w+=/g, "").replace(/[\s;,]/g, "") === "";
+// by the registry, so the notice follows only new hidden values. A single
+// value must be exactly a placeholder, optionally quoted. In a multi-value
+// pattern every part must be a placeholder or a known name with one. Anything
+// else is hidden as before.
+const alreadyHidden = (value: string, marker: string, parts: boolean): boolean => {
+  const exact = (text: string): boolean => {
+    const bare = text.length > 1 && (text[0] === "\"" || text[0] === "'") && text.at(-1) === text[0] ? text.slice(1, -1) : text;
+    return bare === REDACTED || bare === "[REDACTED]" || bare === marker;
+  };
+  if (!parts) return exact(value);
+  const pieces = value.split(/[\s;,]+/).filter(Boolean);
+  return pieces.length > 0 && pieces.every((piece) => {
+    const at = piece.indexOf("=");
+    return exact(piece) || at > 0 && KNOWN_NAME.test(piece.slice(0, at)) && exact(piece.slice(at + 1));
+  });
 };
 
 // Vendor text such as an error reason, with private key blocks, JWTs and secrets in text hidden.
 export function redactSecretText(text: string, marker = REDACTED): string {
   let result = redactJwts(redactPrivateKeys(text));
   for (const pattern of TEXT_SECRETS) result = result.replace(pattern,
-    (match, prefix: string) => alreadyHidden(match.slice(prefix.length), marker) ? match : `${prefix}${marker}`);
+    (match, prefix: string) => alreadyHidden(match.slice(prefix.length), marker, /^X-ApiKeys/i.test(prefix)) ? match : `${prefix}${marker}`);
   return result;
 }
 
-// Percent-encoding may come back with upper or lower case hex digits.
-export function percentForms(text: string): string[] {
-  const upper = encodeURIComponent(text);
-  return [upper, upper.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase())];
+// Percent escapes compare with their hex digits in any case. Upper-casing
+// them keeps every index, so a match in the copy is a match in the text.
+const upperEscapes = (text: string): string => text.includes("%") ? text.replace(/%[0-9a-f]{1,2}/gi, (escape) => escape.toUpperCase()) : text;
+
+// Replaces every form, in the order given, each in one linear pass.
+export function replaceForms(text: string, forms: readonly string[], replacement: string): string {
+  for (const form of forms) {
+    if (!form.includes("%")) { text = text.split(form).join(replacement); continue; }
+    const haystack = upperEscapes(text), needle = upperEscapes(form);
+    let result = "", from = 0;
+    for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, from)) {
+      result += text.slice(from, at) + replacement;
+      from = at + needle.length;
+    }
+    text = result + text.slice(from);
+  }
+  return text;
+}
+
+// The forms of the tool's own key that output never shows: plain,
+// JSON-escaped and percent-encoded, and for a key of at least eight
+// characters its base64 and base64url forms in each of the three byte
+// alignments, so they are found inside longer encoded text too, also
+// percent-encoded or JSON-escaped.
+export function credentialForms(secret: string): string[] {
+  const forms = [secret, JSON.stringify(secret).slice(1, -1), ...secret.isWellFormed() ? [encodeURIComponent(secret)] : []];
+  if (secret.length < MIN_REGISTERED_SECRET) return forms;
+  const bytes = Buffer.from(secret);
+  for (const offset of [0, 1, 2]) {
+    const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
+      .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
+    forms.push(core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/"));
+  }
+  return forms;
 }
 
 type RawJson = { rawJSON: string };
@@ -85,22 +128,13 @@ export class SecretRedactor {
     if (!secret) return;
     this.secrets.add(secret);
     this.secrets.add(JSON.stringify(secret).slice(1, -1));
-    if (secret.isWellFormed()) for (const form of percentForms(secret)) this.secrets.add(form);
+    if (secret.isWellFormed()) this.secrets.add(encodeURIComponent(secret));
     this.sorted = undefined;
   }
 
-  // Base64 and base64url forms of the tool's own keys, in each of the three
-  // byte alignments, so they are found inside longer encoded text too, also
-  // URL-encoded or JSON-escaped.
   addCredential(secret: string | undefined): void {
-    this.add(secret);
-    if (!secret || secret.length < MIN_REGISTERED_SECRET) return;
-    const bytes = Buffer.from(secret);
-    for (const offset of [0, 1, 2]) {
-      const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
-        .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
-      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), ...percentForms(core), core.replaceAll("/", "\\/")]) this.secrets.add(form);
-    }
+    if (!secret) return;
+    for (const form of credentialForms(secret)) this.secrets.add(form);
     this.sorted = undefined;
   }
 
@@ -115,8 +149,7 @@ export class SecretRedactor {
 
   text(value: string): string {
     this.sorted ??= [...this.secrets].sort((a, b) => b.length - a.length);
-    for (const secret of this.sorted) value = value.split(secret).join(REDACTED);
-    return value;
+    return replaceForms(value, this.sorted, REDACTED);
   }
 
   value(value: unknown): unknown {
@@ -165,25 +198,26 @@ export class SecretRedactor {
   stream(): { push(chunk: Uint8Array): Uint8Array; end(): Uint8Array } {
     const forms = [...this.secrets].map((secret) => Buffer.from(secret).toString("latin1")).sort((a, b) => b.length - a.length);
     const longest = forms[0]?.length ?? 0;
-    const replace = (text: string) => { for (const form of forms) text = text.split(form).join(REDACTED); return text; };
+    const replace = (text: string) => replaceForms(text, forms, REDACTED);
+    const needles = forms.map(upperEscapes);
     let held = "";
     return {
       push: (chunk) => {
         if (!longest) return chunk;
-        const text = held + Buffer.from(chunk).toString("latin1");
+        const text = held + Buffer.from(chunk).toString("latin1"), haystack = upperEscapes(text);
         // Hold back only a tail that could start a secret.
         let hold = 0;
-        for (const form of forms) {
+        for (const form of needles) {
           for (let size = Math.min(form.length - 1, text.length); size > hold; size--) {
-            if (text.endsWith(form.slice(0, size))) { hold = size; break; }
+            if (haystack.endsWith(form.slice(0, size))) { hold = size; break; }
           }
         }
         let cut = text.length - hold;
         // Move the cut before any secret it would split, until none is split.
         for (let moved = true; moved;) {
           moved = false;
-          for (const form of forms) {
-            const start = text.indexOf(form, Math.max(0, cut - form.length + 1));
+          for (const form of needles) {
+            const start = haystack.indexOf(form, Math.max(0, cut - form.length + 1));
             if (start !== -1 && start < cut) { cut = start; moved = true; }
           }
         }
