@@ -112,7 +112,9 @@ const administrationPaths = [
   "/api/v3/initiatives/example/share/example",
 ];
 
-test.each(administrationPaths)("a hosted raw get refuses %s before any request", async (path) => {
+const dottedKeyPaths = ["/a.b-keys", "/api/v1/foo.bar-api-key", "/sensors/1/linking.foo-key", "/api/v1/v1.0-keys/example"];
+
+test.each([...administrationPaths, ...dottedKeyPaths])("a hosted raw get refuses %s before any request", async (path) => {
   const f = fixture();
   f.env.TENABLE_AXI_HOSTED = "1";
   const result = await f.run(["get", "--path", path]);
@@ -218,7 +220,7 @@ const administrationWrites = [
   ["POST", "/api/v3/initiatives/example/share/example"], ["DELETE", "/api/v3/initiatives/example/share/example"],
 ] as const;
 
-test.each(administrationWrites)("a hosted raw write refuses %s %s before any request", async (method, path) => {
+test.each([...administrationWrites, ...dottedKeyPaths.map((path) => ["POST", path] as const)])("a hosted raw write refuses %s %s before any request", async (method, path) => {
   const f = fixture();
   f.env.TENABLE_AXI_CREDENTIAL_REVISION = "synthetic-credential:1";
   const result = await f.run(["write", "--method", method, "--path", path]);
