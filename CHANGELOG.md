@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/knowttl/tenable-axi/compare/v0.2.2...v0.2.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* hide in hosted runs at least what 0.1 hid ([#74](https://github.com/knowttl/tenable-axi/issues/74)) ([1d650ec](https://github.com/knowttl/tenable-axi/commit/1d650ec69911d83a60fd878d8f6908fd57bf2da7))
+
 ## [0.2.2](https://github.com/knowttl/tenable-axi/compare/v0.2.1...v0.2.2) (2026-12-24)
 
 
