@@ -161,7 +161,8 @@ export async function rawCommand(argv: string[], store: ReturnType<typeof creden
   if (get("help")) return { command: name, ...entry };
   const path = apiPath.safeParse(get("path")).data ?? usage("--path must be an absolute Tenable API path of letters, digits, dots, dashes, underscores, tildes and slashes, without dot segments");
   // Hosted runs keep the security administration blocks they always had.
-  const hosted = store.hosted(), administration = accessControlRoute.test(`/${segments(path).join("/")}`);
+  // The path as written counts too, because the segments drop what stands after a dot.
+  const hosted = store.hosted(), administration = [path, `/${segments(path).join("/")}`].some((route) => accessControlRoute.test(route));
   if (hosted && administration) usage(accessControlUsage);
   const keys = keyRoute(path);
   if (keys === "own") throw ownKeys();
