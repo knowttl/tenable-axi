@@ -122,6 +122,8 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     return profile;
   }
   function selectProfile(config: ReturnType<typeof load>["config"], flag?: string): SelectedProfile {
+    // The switch applies only to an environment profile, but a mistyped value fails closed everywhere.
+    envBoolean(SHOW_SECRETS_ENV, env);
     const selected = flag ?? env.TENABLE_AXI_PROFILE;
     if (selected !== undefined && !profileName.safeParse(selected).success) invalid("Invalid selected profile name");
     if (selected === undefined && ["TENABLE_AXI_ACCESS_KEY", "TENABLE_AXI_SECRET_KEY", "TENABLE_AXI_ORIGIN"].some((name) => env[name] !== undefined)) {

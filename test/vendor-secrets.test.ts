@@ -71,8 +71,10 @@ test.each([
   expect(result.data.assets[0].custom_meta.password).toBe(REDACTED);
 });
 
-test.each(["yes", ""])("an invalid TENABLE_AXI_SHOW_SECRETS %j fails closed", async (value) => {
-  const result = await assets(fixture(undefined, { TENABLE_AXI_SHOW_SECRETS: value }));
+test.each([
+  ["yes", undefined], ["", undefined], ["yes", {}], ["", {}],
+])("an invalid TENABLE_AXI_SHOW_SECRETS %j fails closed, with profile %j", async (value, profile) => {
+  const result = await assets(fixture(profile, { TENABLE_AXI_SHOW_SECRETS: value }));
   expect(result.data.error.code).toBe("CONFIG_INVALID");
   expect(result.requests).toHaveLength(0);
 });
@@ -93,6 +95,22 @@ test("keeps the tool's own keys hidden in every encoding even with secrets shown
   }
   expect(result.stdout).not.toContain(syntheticKeys.secretKey);
   expect(result.stdout).not.toContain(syntheticKeys.accessKey);
+});
+
+test("keeps URL-encoded and JSON-escaped base64 forms of the tool's own key hidden", async () => {
+  const key = "synthetic?>?~secret?>?~";
+  const encoded = [0, 1, 2].map((offset) => Buffer.concat([Buffer.alloc(offset, "x"), Buffer.from(key)]).toString("base64"));
+  const forms = encoded.flatMap((text) => [encodeURIComponent(text), text.replaceAll("/", "\\/")]);
+  const result = await assets(fixture({ showSecrets: true }, { TENABLE_AXI_SECRET_KEY: key }), { forms });
+  const shown: string[] = result.data.assets[0].custom_meta.forms;
+  for (const [index, text] of shown.entries()) {
+    expect(text).toContain(REDACTED);
+    for (const piece of text.split(REDACTED)) {
+      const plain = index % 2 === 0 ? decodeURIComponent(piece) : piece.replaceAll("\\/", "/");
+      expect(Buffer.from(plain, "base64").includes(Buffer.from(key))).toBe(false);
+    }
+  }
+  expect(notices(result.data.help)).toBe(0);
 });
 
 test("keeps private key blocks and JWTs hidden with secrets shown", async () => {
@@ -156,6 +174,18 @@ test("adds no notice when Tenable itself returned the marker and the only hidden
   const result = await f.run(["tag", "category", "create", "--name", "Region", "--fields", "id,description", "--execute", "--confirm", preview.data.preview.confirm],
     [empty, empty, { body: { ...category, description: REDACTED, token: "synthetic-unprinted-token" } }]);
   expect(result.data.tag.description).toBe(REDACTED);
+  expect(result.stdout).not.toContain("synthetic-unprinted-token");
+  expect(notices(result.data.help)).toBe(0);
+});
+
+test("vendor text cannot forge the internal mark for a hidden value", async () => {
+  const f = fixture({});
+  const forged = "\u{F8FF}tenable-axi-hidden\u{F8FF}";
+  const empty = { body: { categories: [], pagination: { total: 0, limit: 100, offset: 0 } } };
+  const preview = await f.run(["tag", "category", "create", "--name", "Region"], [empty]);
+  const result = await f.run(["tag", "category", "create", "--name", "Region", "--fields", "id,description", "--execute", "--confirm", preview.data.preview.confirm],
+    [empty, empty, { body: { ...category, description: forged, token: "synthetic-unprinted-token" } }]);
+  expect(result.data.tag.description).toBe(forged);
   expect(result.stdout).not.toContain("synthetic-unprinted-token");
   expect(notices(result.data.help)).toBe(0);
 });
