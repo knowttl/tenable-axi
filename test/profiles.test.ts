@@ -79,12 +79,18 @@ test.each([{ version: 2 }, { defaultProfile: "missing" }, { extra: true }])("rej
   expect(await fixture.cli(["profile", "list"])).toMatchObject({ code: 1, data: { error: { code: "CONFIG_INVALID" } } });
 });
 
-test.each([undefined, "false", "0", "TRUE", "1", "FaLsE", "invalid", ""]) ("handles forced read-only %j without enabling env writes", async (value) => {
+test.each([undefined, "false", "0", "TRUE", "1", "FaLsE", "invalid", ""]) ("an env profile reports forced read-only %j", async (value) => {
   Object.assign(fixture.env, keys);
   if (value !== undefined) fixture.env.TENABLE_AXI_READ_ONLY = value;
   const result = await fixture.cli(["auth", "status"]);
-  expect(result).toMatchObject(value === "invalid" || value === "" ? { code: 1, data: { error: { code: "CONFIG_INVALID" } } } : { code: 0, data: { readOnly: true } });
+  expect(result).toMatchObject(value === "invalid" || value === "" ? { code: 1, data: { error: { code: "CONFIG_INVALID" } } }
+    : { code: 0, data: { readOnly: value === "TRUE" || value === "1" } });
   expect(result.stdout).not.toContain("TENABLE_AXI_");
+});
+
+test("a hosted env profile stays read-only", async () => {
+  Object.assign(fixture.env, keys, { TENABLE_AXI_HOSTED: "1" });
+  expect(await fixture.cli(["auth", "status"])).toMatchObject({ code: 0, data: { readOnly: true } });
 });
 
 test("forced read-only narrows an explicitly configured write policy", async () => {

@@ -24,7 +24,7 @@ const detailFields = [...cardFields.filter((field) => !["sla_percentage", "expos
 const tagFields = ["id", "category", "value", "name", "product", "asset_count", "weakness_severity_counts", "total_weakness_count", "type", "extra_properties"];
 const propertyFields = ["property", "operators", "readable_name", "control", "sortable", "filterable", "description"];
 const cursorSchema = z.strictObject({ scope: z.string(), offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  pending: z.array(cardRecord).max(24).optional(), total: z.number().int().nonnegative().optional() });
+  pending: z.array(cardRecord).max(24).optional(), total: z.number().int().nonnegative().optional(), hidden: z.array(z.array(z.union([z.string(), z.number().int().nonnegative()])).max(64)).max(4096).optional() });
 const cursorMaxLength = 64 * 1024;
 const fieldTypes: Record<string, z.ZodType> = {
   id: z.string(), name: z.string(), value: z.string(), category: z.string(), score: z.number(),
@@ -171,7 +171,7 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
     }
     throw error;
   }
-  const context = { profile: profile.name, origin: profile.origin, readOnly: store.readOnly() || !profile.writes.allowWrites || !profile.writes.operations.length };
+  const context = { profile: profile.name, origin: profile.origin, readOnly: store.readOnly() || !store.access(profile).writes };
   const select = (record: Record<string, unknown>) => Object.fromEntries(fields.map((field) => [field, record[field] ?? null]));
   if (name === "hook") return select(context);
   const operation = name === "tag list" ? "inventory-tag-search" : "exposure-view-cards-search";
@@ -211,7 +211,8 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
   }
   const truncated: string[] = [];
   function preview(value: unknown, path: string): unknown {
-    if (typeof value === "string" && value.length > 1000 && !flags.has("full")) { truncated.push(path); return { text: value.slice(0, 1000), length: value.length }; }
+    const cut = typeof value === "string" && !flags.has("full") ? store.redactor.truncate(value, 1000) : undefined;
+    if (cut) { truncated.push(path); return cut; }
     if (Array.isArray(value)) return value.map((item, index) => preview(item, `${path}.${index}`));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, preview(item, `${path}.${key}`)]));
     return value;
@@ -243,7 +244,7 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
   }
   const rows: Record<string, unknown>[] = [];
   const pages = new Set<string>();
-  let pending = parsedCursor?.pending ?? [];
+  let pending = (parsedCursor?.pending ? store.redactor.unseal(parsedCursor.pending, parsedCursor.hidden) : []) as z.infer<typeof cardRecord>[];
   const hadPending = pending.length > 0;
   let total = parsedCursor?.total, complete = false, reason = flags.has("all") ? "ROW_BUDGET_EXCEEDED" : "LIMIT", failure: TransportError | undefined;
   const buffered = pending.map((record) => project(record));
@@ -264,7 +265,9 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
       const nextPending = store.redactor.payload(remainder) as z.infer<typeof cardRecord>[];
       const nextTotal = response.pagination?.total_record_count ?? response.pagination?.total ?? total;
       const pageOffset = offset;
-      const nextCursor = Buffer.from(JSON.stringify({ scope, offset: offset + records.length, pending: nextPending, total: nextTotal })).toString("base64url");
+      const sealed = store.redactor.seal(nextPending);
+      const nextCursor = Buffer.from(JSON.stringify({ scope, offset: offset + records.length, pending: sealed.value, total: nextTotal,
+        ...(sealed.hidden.length ? { hidden: sealed.hidden } : {}) })).toString("base64url");
       if (nextCursor.length > cursorMaxLength) throw new TransportError({ code: "RESPONSE_INVALID", message: "Card continuation exceeds the cursor byte bound", operation });
       pending = nextPending;
       rows.push(...records.slice(0, window));
@@ -292,7 +295,9 @@ export async function exposureCommand(argv: string[], store: ReturnType<typeof c
   const noun = name === "tag list" ? "tags" : "cards";
   const suffix = [config ? `--config ${quote(name === "home" ? "<config>" : config)}` : "", selected ? `--profile ${quote(selected)}` : ""].filter(Boolean).join(" ");
   const resumeArgs = displayArgs.slice(start).filter((arg, index, args) => !["--cursor", "--offset"].includes(arg) && !["--cursor", "--offset"].includes(args[index - 1] ?? ""));
-  const cursor = Buffer.from(JSON.stringify({ scope, offset, ...(pending.length ? { pending } : {}), ...(total === undefined ? {} : { total }) })).toString("base64url");
+  const sealed = store.redactor.seal(pending);
+  const cursor = Buffer.from(JSON.stringify({ scope, offset, ...(pending.length ? { pending: sealed.value } : {}),
+    ...(sealed.hidden.length ? { hidden: sealed.hidden } : {}), ...(total === undefined ? {} : { total }) })).toString("base64url");
   return { ...(name === "home" ? { ...identity, ...context } : {}), [noun]: rows, count: rows.length, ...(total === undefined ? {} : { total }), complete,
     ...(!rows.length ? { message: `0 ${noun} matched the selected filters` } : {}),
     ...(!complete ? { reason, cursor } : {}),

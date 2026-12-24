@@ -11,7 +11,7 @@ Investigate Tenable One exposure and run explicitly guarded writes
 Tenable One spans inventory, attack paths and business workflows with different routes and permissions.
 Agents and the humans running them need bounded evidence instead of large responses and guessed API calls.
 tenable-axi exposes reviewed commands, validates responses and returns compact TOON with next-step hints.
-Reads stay bounded, and named writes require explicit scope, a preview and exact confirmation.
+Reads stay bounded, the key's own Tenable role decides what it may read and write, and named writes require a preview and exact confirmation.
 `raw write` sends API mutations immediately.
 
 ## Quickstart
@@ -79,15 +79,15 @@ The [generated command reference](https://github.com/knowttl/tenable-axi/blob/ma
 
 ## Safety
 
-Named write commands are read-only by default.
-A file profile must enable `writes.allowWrites` and allow each exact operation ID in `writes.operations`, including for previews.
+Without a write setting, the Tenable role of the selected key decides what it may read and write, for file and environment profiles alike.
+A profile can restrict this with `writes.allowWrites: false` or an exact `writes.operations` list, and `TENABLE_AXI_READ_ONLY=true` always turns writes off.
 For named writes, preview first, then pass `--execute --confirm '<exact preview confirmation>'` to send once.
 Review the [raw write controls](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#raw-api) before sending a passthrough request.
-There is no `TENABLE_AXI_ALLOW_*` environment gate; configured operation allowlists control scope.
 A durable redacted journal records named-command intent before sending.
 On `OUTCOME_UNKNOWN`, read the target back before sending again and never replay the original request.
+Secret values Tenable returns are shown as `***redacted***` unless the profile sets `showSecrets: true`, or `TENABLE_AXI_SHOW_SECRETS=true` is set for an environment profile.
 Credentials use environment/file SecretRefs, never inline secrets or arguments.
-Credential minting, users, roles and access-control administration stay blocked, including through `raw`; raw HTTP is limited to validated paths on the exact origin.
+Routes that create or show the keys this tool uses stay refused, and raw HTTP is limited to validated paths on the exact origin.
 See [write safety](https://github.com/knowttl/tenable-axi/blob/main/docs/safety.md) and the [permission ledger](https://github.com/knowttl/tenable-axi/blob/main/docs/design.md#complete-operation-ledger).
 
 ## Configuration
@@ -103,8 +103,10 @@ See [write safety](https://github.com/knowttl/tenable-axi/blob/main/docs/safety.
 | `TENABLE_AXI_ACCESS_KEY`, `TENABLE_AXI_SECRET_KEY` | Complete environment credential pair | Unset |
 | `TENABLE_AXI_ORIGIN` | Environment profile origin; only the exact commercial origin is valid | `https://cloud.tenable.com` |
 | `TENABLE_AXI_READ_ONLY` | [Read-only override](https://github.com/knowttl/tenable-axi/blob/main/docs/configuration.md#selection-and-environment) for named and raw writes | Unset |
+| `TENABLE_AXI_SHOW_SECRETS` | Show secret values Tenable returns, for an environment profile | Unset, hidden |
+| `TENABLE_AXI_HOSTED` | Set by a host such as artium-axi to keep the closed hosted defaults | Unset |
 | `TENABLE_AXI_WRITE_LOG` | Private journal path for named writes | State directory's `writes.log` |
-| `TENABLE_AXI_CREDENTIAL_REVISION` | Host credential binding as `<credential-id>:<revision>` for named write confirmations | Unset |
+| `TENABLE_AXI_CREDENTIAL_REVISION` | Host credential binding as `<credential-id>:<revision>` for named write confirmations, which also marks a hosted run | Unset |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute Unix config/state bases | `~/.config`, `~/.local/state` |
 | `APPDATA`, `LOCALAPPDATA` | Absolute Windows config/state bases | `~/AppData/Roaming`, `~/AppData/Local` |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Hook configuration directories | `~/.claude`, `~/.codex` |
@@ -133,10 +135,10 @@ See [behavior](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md
 
 | Symptom | Next step |
 | --- | --- |
-| `PERMISSION_DENIED` / HTTP 403 | Check licensing and the operation's privilege; run `doctor` for module-level advice. |
+| `PERMISSION_DENIED` / HTTP 403 | Check licensing and the key's Tenable role for the operation, and run `doctor` for module-level advice. A refused write changed nothing. |
 | `CONFIG_INVALID` with environment credentials | Set both keys and use only the supported origin; partial environment profiles fail closed. |
 | `CONFIG_INSECURE` | Use an owned regular file with mode 600 on Unix or a protected Windows DACL. |
-| Named writes refused | Check the file profile's operation allowlist and forced read-only setting. |
+| Named writes refused | Check the profile's `writes` restrictions and forced read-only setting. |
 | Raw writes refused | Check the [profile, override, path and body requirements](https://github.com/knowttl/tenable-axi/blob/main/docs/behavior.md#raw-api). |
 | Cursor rejected after collection changes | Restart without the cursor and retain the original selectors. |
 

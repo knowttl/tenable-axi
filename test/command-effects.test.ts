@@ -14,10 +14,23 @@ test.each(Object.entries(catalogue).flatMap(([name, entry]) => {
   expect(commandEffect(command)).toBe("write");
 });
 
+test("labels a command it does not know a write", () => {
+  expect(commandEffect("synthetic unknown")).toBe("write");
+});
+
 test.each([
   ["export asset start", "read"], ["export finding start", "read"], ["export attack-path start", "read"],
   ["export attack-technique start", "read"], ["export mitre-heatmap start", "read"],
   ["raw write", "write"], ["tag value bulk-delete", "write"], ["raw get", "read"], ["setup hooks", "local"],
 ])("labels %s as %s", (command, effect) => {
   expect(commandEffect(command)).toBe(effect);
+});
+
+test("the inventory labels every planned command with the same read or write effect", () => {
+  const inventory = JSON.parse(readFileSync(new URL("../inventory/capabilities.json", import.meta.url), "utf8")) as
+    { operations: { disposition: string; plannedCommands: string[] }[] };
+  const wrong = inventory.operations.flatMap((operation) => operation.plannedCommands.filter((command) =>
+    Object.hasOwn(catalogue, command) && (operation.disposition === "v1-write") !== (commandEffect(command) === "write")));
+  expect(wrong).toEqual([]);
+  expect(inventory.operations.some((operation) => operation.plannedCommands.includes("tag category create") && operation.disposition === "v1-write")).toBe(true);
 });

@@ -50,6 +50,7 @@ export function exportOutputPath(path: string, operation: string): string {
 }
 
 export function saveExport(contents: unknown, output: string, redactor: SecretRedactor, operation: string) {
+  let hidden = false;
   const invalid = (): never => { throw new TransportError({ code: "RESPONSE_INVALID", message: "Export must be valid bounded JSON or CSV, optionally gzip compressed", operation }); };
   if (!Buffer.isBuffer(contents) || contents.length > ceiling) invalid();
   const source = contents as Buffer;
@@ -89,7 +90,9 @@ export function saveExport(contents: unknown, output: string, redactor: SecretRe
         return quote(String(value));
       }).join(",")).join("\n");
     }
-    const encoded = Buffer.from(safe);
+    const finished = redactor.finish(safe);
+    hidden = finished.hidden;
+    const encoded = Buffer.from(finished.value as string);
     if (encoded.length > ceiling) invalid();
     bytes = compressed ? gzipSync(encoded) : encoded;
     if (bytes.length > ceiling) invalid();
@@ -106,7 +109,7 @@ export function saveExport(contents: unknown, output: string, redactor: SecretRe
     // A hard link publishes the completed file atomically and refuses even a
     // destination created after the initial existence check.
     linkSync(temporary, output);
-    return { output, bytes: bytes.length, format, compressed };
+    return { file: { output, bytes: bytes.length, format, compressed }, hidden };
   } catch (error) {
     throw new TransportError({ code: (error as NodeJS.ErrnoException).code === "EEXIST" ? "OUTPUT_EXISTS" : "OUTPUT_FAILED",
       message: "Export file could not be published; choose a new writable output path", operation });

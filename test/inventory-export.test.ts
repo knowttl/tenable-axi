@@ -5,6 +5,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import { main } from "../src/cli.js";
 import { mutationOperations, transportBindings } from "../src/catalogue.js";
+import { SHOW_SECRETS_HINT } from "../src/redact.js";
 import { constructWriteCoordinator } from "../src/writes-core.js";
 import { fakeTransport, syntheticKeys, type Reply } from "./support/fake-tenable.js";
 import { localFixture } from "./support/local-cli.js";
@@ -303,6 +304,7 @@ test.each([false, true])("chunk download redacts JSON before publishing (gzip=%s
   const text = (compressed ? gunzipSync(contents) : contents).toString("utf8");
   expect(JSON.parse(text)).toEqual([{ name: "***redacted***", password: "***redacted***", "Access Key": "***redacted***", description: "AccountKey=***redacted***;", extra: { token: "***redacted***" } }]);
   expect(result.data.file).toMatchObject({ bytes: contents.length, format: "JSON", compressed });
+  expect(result.data.help).toEqual(expect.arrayContaining([SHOW_SECRETS_HINT]));
   expect(result.stdout).not.toContain("synthetic-password");
   expect(readdirSync(f.home).filter((name) => name.endsWith(".tmp"))).toEqual([]);
 });

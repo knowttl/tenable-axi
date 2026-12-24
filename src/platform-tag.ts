@@ -85,7 +85,8 @@ export async function platformTagCommand(argv: string[], store: ReturnType<typeo
     : values.flatMap((value) => [flag, ...(booleans.includes(flag) ? [] : [`'${value.replaceAll("'", "'\"'\"'")}'`])]))].join(" ");
   let truncated = false;
   function preview(input: unknown, key?: string): unknown {
-    if (typeof input === "string" && key !== "confirm" && input.length > 1000 && !get("full")) { truncated = true; return `${input.slice(0, 1000)}... (truncated, ${input.length} chars total)`; }
+    const cut = typeof input === "string" && key !== "confirm" && !get("full") ? store.redactor.shorten(input) : undefined;
+    if (cut !== undefined) { truncated = true; return cut; }
     if (Array.isArray(input)) return input.map((child) => preview(child));
     if (input && typeof input === "object") return Object.fromEntries(Object.entries(input).map(([key, child]) => [key, preview(child, key)]));
     return input;

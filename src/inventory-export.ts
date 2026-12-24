@@ -8,6 +8,7 @@ import type { credentialStore } from "./profiles.js";
 import { createTransport, TransportError } from "./transport.js";
 import type { TransportFactory } from "./exposure.js";
 import { createWriteCoordinator, type WriteCoordinatorOptions } from "./writes.js";
+import { SHOW_SECRETS_HINT } from "./redact.js";
 
 export type WriteCoordinatorFactory = (options: WriteCoordinatorOptions) => ReturnType<typeof createWriteCoordinator>;
 
@@ -93,10 +94,8 @@ export async function inventoryExportCommand(argv: string[], store: ReturnType<t
     if (result.kind !== "success") {
       let truncated = false;
       const preview = (value: unknown): unknown => {
-        if (typeof value === "string" && value.length > 1000 && !get("full")) {
-          truncated = true;
-          return `${value.slice(0, 1000)}... (truncated, ${value.length} chars total)`;
-        }
+        const cut = typeof value === "string" && !get("full") ? store.redactor.shorten(value) : undefined;
+        if (cut !== undefined) { truncated = true; return cut; }
         if (Array.isArray(value)) return value.map(preview);
         if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, preview(child)]));
         return value;
@@ -135,7 +134,10 @@ export async function inventoryExportCommand(argv: string[], store: ReturnType<t
   }
   const response = await transport.request(operation, verb === "jobs" ? { query: { limit, ...(get("status") ? { status: get("status")! } : {}) } }
     : { pathParams: { export_id: get("id")!, ...(verb === "download" ? { chunk_id: get("chunk")! } : {}) } });
-  if (verb === "download") return { file: project({ id: get("id"), chunk: Number(get("chunk")), ...saveExport(response.body, output!, store.redactor, operation) }) };
+  if (verb === "download") {
+    const saved = saveExport(response.body, output!, store.redactor, operation);
+    return { file: project({ id: get("id"), chunk: Number(get("chunk")), ...saved.file }), ...(saved.hidden ? { help: [SHOW_SECRETS_HINT] } : {}) };
+  }
   const decode = (row: unknown) => {
     const parsed = z.record(z.string(), z.unknown()).safeParse(row);
     if (!parsed.success) throw new TransportError({ code: "RESPONSE_INVALID", message: "Malformed inventory export job", operation });

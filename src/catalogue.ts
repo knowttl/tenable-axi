@@ -30,7 +30,7 @@ export const catalogue = {
     examples: ["tenable-axi raw get --path /api/v1/t1/tags/properties", "tenable-axi raw get --path /api/v1/t1/tags/search --query limit=5"],
   },
   "raw write": {
-    description: "Send one raw write to any validated Tenable API path with the selected file profile keys",
+    description: "Send one raw write to any validated Tenable API path with the selected profile keys",
     flags: { config: "Config path; default platform path", profile: "Profile name; default credential precedence", method: "Required POST, PUT, PATCH or DELETE", path: "Required absolute API path such as /api/v1/...", query: "URL query such as key=value", "body-file": "JSON body file or - for stdin", help: "Show help; default false" },
     examples: ["tenable-axi raw write --method PATCH --path /api/v1/example --body-file body.json", "tenable-axi raw write --method DELETE --path /api/v1/example"],
   },

@@ -4,7 +4,8 @@ import { isAbsolute, join, resolve, win32 } from "node:path";
 import { z } from "zod";
 import { credentialStore, type CredentialContext } from "./profiles.js";
 import { privateFiles } from "./private-file.js";
-import { constructTransport, TransportError, type OperationBinding, type RequestOptions, type Transport } from "./transport-core.js";
+import type { SecretRedactor } from "./redact.js";
+import { constructTransport, TransportError, wasNotSent, type OperationBinding, type RequestOptions, type Transport } from "./transport-core.js";
 
 export type MutationTarget =
   | { kind: string; id: string }
@@ -35,9 +36,13 @@ export type WriteCoordinatorOptions = {
 };
 export type MutationOptions = { execute?: boolean; dryRun?: boolean; confirm?: string; intentId?: string };
 
-export function securityPayload(value: unknown): boolean {
+const SECURITY_FIELD = /^(?:acl|access_control|permissions?|roles|credentials|api_keys)$/i;
+// Fields that could set or replace API keys, refused in every run.
+const KEY_FIELD = /^(?:api_?keys|access_?key|secret_?key|x-apikeys)$/i;
+
+export function securityPayload(value: unknown, fields = SECURITY_FIELD): boolean {
   return !!value && typeof value === "object" && Object.entries(value).some(([key, child]) =>
-    /^(?:acl|access_control|permissions?|roles|credentials|api_keys)$/i.test(key) || securityPayload(child));
+    fields.test(key) || securityPayload(child, fields));
 }
 
 function canonical(value: unknown): string {
@@ -71,15 +76,15 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
   fetch: typeof globalThis.fetch;
   credentials?: CredentialContext;
   files?: ReturnType<typeof privateFiles>;
+  redactor?: SecretRedactor;
 }) {
   options = { ...options };
-  const store = credentialStore(dependencies.credentials);
+  const store = credentialStore(dependencies.credentials, dependencies.redactor);
   const profile = store.select(store.load(options.config).config, options.profile);
   const forced = store.readOnly() || options.readOnly === true;
   const credential = store.credentialBinding();
-  const scope = Object.freeze({ profile: profile.name, origin: profile.origin,
-    allowWrites: profile.source !== "env-profile" && profile.writes.allowWrites,
-    operations: Object.freeze([...profile.writes.operations]) });
+  const access = store.access(profile);
+  const scope = Object.freeze({ profile: profile.name, origin: profile.origin, allowWrites: access.allowWrites, operations: access.operations });
   const definitions = Object.fromEntries(Object.entries(dependencies.operations).map(([name, definition]) =>
     [name, { ...definition, readBackHelp: [...definition.readBackHelp] }]));
   const bindings = Object.fromEntries(Object.entries(dependencies.bindings).map(([name, binding]) =>
@@ -140,7 +145,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
         fail("ALREADY_EXECUTED", "Intent was already reserved; reconcile it without replay", value.operation, [], value.auditId);
       }
       if (value.kind === "outcome" && (!intents.has(value.intentKey) || outcomes.has(value.intentKey))) throw new Error("Missing intent");
-      files.write(journalPath, `${contents}${JSON.stringify(auditRecord.parse(store.redactor.payload(value)))}\n`);
+      files.write(journalPath, `${contents}${JSON.stringify(auditRecord.parse(store.redactor.finish(store.redactor.payload(value)).value))}\n`);
       release();
       release = undefined;
     } catch (error) {
@@ -165,7 +170,9 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
     const prepared = definition!.prepare(JSON.parse(canonical(parsed.data)) as unknown);
     const request = JSON.parse(canonical(prepared.request)) as RequestOptions;
     const target = JSON.parse(canonical(prepared.target)) as MutationTarget;
-    if (securityPayload(request.body)) fail("VALIDATION_ERROR", "Security administration payloads are blocked", operation);
+    // Outside hosted runs the key's role decides security administration fields.
+    if (access.hosted && securityPayload(request.body)) fail("VALIDATION_ERROR", "Security administration payloads are blocked", operation);
+    if (securityPayload(request.body, KEY_FIELD)) fail("VALIDATION_ERROR", "Payloads that set API keys are blocked", operation);
     const uuid = z.string().uuid();
     if (!target.kind?.trim() || ("id" in target ? !uuid.safeParse(target.id).success
       : "name" in target ? !target.name.trim() : "ids" in target ? !target.ids.length || target.ids.some((id) => !uuid.safeParse(id).success)
@@ -174,7 +181,7 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
     if (flags.execute && flags.dryRun) fail("VALIDATION_ERROR", "--execute and --dry-run are mutually exclusive", operation);
     if (!definition!.vendorRead) {
       if (forced || store.readOnly() || !scope.allowWrites) fail("WRITES_DISABLED", "Writes are disabled for the selected profile", operation);
-      if (!scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
+      if (scope.operations && !scope.operations.includes(operation)) fail("OPERATION_NOT_WRITABLE", "Operation is outside the configured write scope", operation);
     }
     const connection = sender();
     const plan = connection.prepare(operation, request);
@@ -187,11 +194,12 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
       fail("CREDENTIAL_CHANGED", "Credential binding differs from the previewed confirmation; preview again", operation,
         ["Run the command without --execute to obtain a confirmation for the current credential"]);
     }
+    store.redactor.callerSecrets(request.body);
     const current = await definition!.current?.(reader, parsed.data);
     const state = canonical(current?.state ?? null);
     const preview = store.redactor.payload({ profile: scope.profile, operation, target, effect: definition!.effect,
       current: current?.state ?? null, proposed: request, confirm, noop: current?.noop === true,
-      ...(credential ? { credential } : {}) }) as MutationPreview;
+      ...(credential ? { credential } : {}) }, { hide: true }) as MutationPreview;
     if (!flags.execute) return { kind: "dry-run" as const, preview };
     if (preview.noop) return { kind: "noop" as const, preview };
     // Redaction must never turn an exact-target check into a different approval.
@@ -215,10 +223,15 @@ export function constructWriteCoordinator(options: WriteCoordinatorOptions, depe
     try { response = await connection.request(operation, { ...request, authorization }); }
     catch (error) {
       authorizations.delete(authorization);
+      if (wasNotSent(error)) {
+        append("outcome", "NOT_SENT");
+        const { error: details, help } = error as TransportError;
+        throw new TransportError({ ...details, message: `${details.message}. The write was not sent and nothing was changed`, auditId }, help);
+      }
       const upstream = error instanceof TransportError ? error : undefined;
       const status = upstream?.error.status;
       const unknown = upstream?.error.code === "OUTCOME_UNKNOWN" || status === undefined;
-      append("outcome", unknown ? "OUTCOME_UNKNOWN" : status! >= 200 && status! < 300 ? "SUCCESS" : "FAILED", status);
+      append("outcome", unknown ? "OUTCOME_UNKNOWN" : status! >= 200 && status! < 300 ? "SUCCESS" : "FAILED", unknown ? undefined : status);
       if (unknown) fail("OUTCOME_UNKNOWN", "Mutation may have been applied; never replay this intent", operation, definition!.readBackHelp, auditId);
       throw new TransportError({ ...upstream!.error, auditId }, upstream!.help);
     }

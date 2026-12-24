@@ -319,7 +319,7 @@ test("ambient hook reports the selected local profile without resolving its secr
       env: { ...fixture.env, TENABLE_AXI_CONFIG: config, TENABLE_AXI_PROFILE: "example" }, cwd: fixture.home, encoding: "utf8",
     });
     expect(result.status, result.stderr).toBe(0);
-    expect(decode(result.stdout)).toEqual({ profile: "example", origin: "https://cloud.tenable.com", readOnly: true });
+    expect(decode(result.stdout)).toEqual({ profile: "example", origin: "https://cloud.tenable.com", readOnly: false });
   } finally { fixture.cleanup(); }
 });
 
@@ -450,7 +450,7 @@ test("packaged credentials report sources locally and ship the host schema", () 
   });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stderr).toBe("");
-  expect(decode(result.stdout)).toMatchObject({ profile: "example", accessKey: "env", secretKey: "env", readOnly: true });
+  expect(decode(result.stdout)).toMatchObject({ profile: "example", accessKey: "env", secretKey: "env", readOnly: false });
   expect(result.stdout).not.toContain("TENABLE_AXI_ACCESS_KEY");
   expect(result.stdout).not.toContain("TENABLE_AXI_SECRET_KEY");
   expect(result.stdout).not.toContain("synthetic-packaged");

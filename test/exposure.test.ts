@@ -48,7 +48,7 @@ test("configured home requests five cards once and reports the upstream total", 
   const fixture = setup([{ body: { data: [card("1"), card("2"), card("3"), card("4"), card("5")], pagination: { total_record_count: 60 } } }]);
   const result = await fixture.cli([]);
   expect(result.code).toBe(0);
-  expect(result.data).toMatchObject({ profile: "env", origin: "https://cloud.tenable.com", readOnly: true, count: 5, total: 60, complete: false });
+  expect(result.data).toMatchObject({ profile: "env", origin: "https://cloud.tenable.com", readOnly: false, count: 5, total: 60, complete: false });
   expect(result.data.cards).toHaveLength(5);
   expect(result.data.bin).toBe(process.argv[1]);
   expect(fixture.requests.map((request) => request.url)).toEqual(["https://cloud.tenable.com/api/v1/t1/exposure-view/cards?limit=5&offset=0"]);

@@ -1,18 +1,106 @@
-const REDACTED = "***redacted***";
+import { randomUUID } from "node:crypto";
+export const REDACTED = "***redacted***";
+export const SHOW_SECRETS_HINT = "Secret values Tenable returned are shown as ***redacted***. Set showSecrets: true in the profile, or TENABLE_AXI_SHOW_SECRETS=true for an environment profile, to show them";
+
+const VENDOR_FIELD = /^(?:password|passwd|pass[_-]?phrase|secret|access[_-]?key|secret[_-]?key|x-apikeys|api[_-]?key|scanner[_-]?key|linking[_-]?key|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|bearer[_-]?token|authorization|private[_-]?key|accountkey|sas[_-]?token)$/i;
+const CLIENT_ID_FIELD = /^client[_-]?id$/i;
+// A bare `key` is a secret only in a scanner object, which Tenable always gives
+// a `linked` field, or directly under a scanner or linking key name.
+const KEY_PARENT = /^(?:scanners?|linking(?:[_-]?keys?)?)$/i;
+const KEY_SIBLING = /^(?:linked|(?:scanner|sensor)[_-]?(?:id|uuid))$/i;
+// Secrets inside text and URLs. Each pattern starts at a literal, so every scan is linear.
+const TEXT_SECRETS: readonly RegExp[] = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi,
+  /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi, /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
+
+// Vendor text such as an error reason, with private key blocks, JWTs and secrets in text hidden.
+export function redactSecretText(text: string, marker = REDACTED): string {
+  let result = redactJwts(redactPrivateKeys(text));
+  for (const pattern of TEXT_SECRETS) result = result.replace(pattern, `$1${marker}`);
+  return result;
+}
+
+type RawJson = { rawJSON: string };
+const json = JSON as unknown as { isRawJSON(value: unknown): value is RawJson; rawJSON(text: string): RawJson };
+// Parses JSON keeping every number that would lose digits as its source text.
+export function parseExact(text: string): unknown {
+  return (JSON.parse as (text: string, reviver: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown)(text,
+    (_key, value, context) => typeof value === "number" && context?.source !== undefined && String(value) !== context.source
+      ? json.rawJSON(context.source) : value);
+}
+const CALLER_FIELD = /password|passwd|pass.?phrase|secret|token|api.?key|access.?key|private.?key|credential|authorization/i;
+const PRIVATE_KEY_BEGIN = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/g;
+const PRIVATE_KEY_END = /-----END (?:[A-Z]+ )*PRIVATE KEY-----/g;
+// Only values long enough to be unambiguous are registered for text replacement.
+const MIN_REGISTERED_SECRET = 8;
+
+// Each private key block ends at the first END marker after it. Once no END
+// marker follows, none can follow a later BEGIN either, so the scan stops:
+// one pass, linear in the text.
+export function redactPrivateKeys(text: string): string {
+  const begin = new RegExp(PRIVATE_KEY_BEGIN), close = new RegExp(PRIVATE_KEY_END);
+  let result = "", end = 0;
+  for (let match = begin.exec(text); match !== null; match = begin.exec(text)) {
+    close.lastIndex = begin.lastIndex;
+    if (!close.test(text)) break;
+    result += text.slice(end, match.index) + REDACTED;
+    end = begin.lastIndex = close.lastIndex;
+  }
+  return result + text.slice(end);
+}
+
+export function redactJwts(text: string): string {
+  return text.replace(/\beyJ[\w-]+(\.[\w-]+\.[\w-]+)?/g, (run, rest?: string) => rest === undefined ? run : REDACTED);
+}
+
 
 // A registry belongs to one invocation and is shared with the sink and journal.
+// The tool's own keys are always replaced. Secret values Tenable returns are
+// hidden unless the selected profile turns showSecrets on, and private key
+// blocks and JWTs stay hidden either way.
 export class SecretRedactor {
+  showSecrets = false;
+  // Stands for a value hidden only because showSecrets is off, until output is
+  // printed. Then it becomes the marker, and only then is the notice due. It
+  // is new for each invocation, so text Tenable returns cannot forge it.
+  private readonly hidden = `\u{F8FF}${randomUUID()}\u{F8FF}`;
   private readonly secrets = new Set<string>();
+  private sorted: string[] | undefined;
 
   add(secret: string | undefined): void {
     if (!secret) return;
     this.secrets.add(secret);
     this.secrets.add(JSON.stringify(secret).slice(1, -1));
     if (secret.isWellFormed()) this.secrets.add(encodeURIComponent(secret));
+    this.sorted = undefined;
+  }
+
+  // Base64 and base64url forms of the tool's own keys, in each of the three
+  // byte alignments, so they are found inside longer encoded text too, also
+  // URL-encoded or JSON-escaped.
+  addCredential(secret: string | undefined): void {
+    this.add(secret);
+    if (!secret || secret.length < MIN_REGISTERED_SECRET) return;
+    const bytes = Buffer.from(secret);
+    for (const offset of [0, 1, 2]) {
+      const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
+        .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
+      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/")]) this.secrets.add(form);
+    }
+    this.sorted = undefined;
+  }
+
+  // The caller's own credential-named input values, so an echo never shows them.
+  callerSecrets(value: unknown): void {
+    if (Array.isArray(value)) value.forEach((child) => this.callerSecrets(child));
+    else if (value && typeof value === "object") for (const [key, child] of Object.entries(value)) {
+      if (CALLER_FIELD.test(key) && typeof child === "string" && child.length >= MIN_REGISTERED_SECRET) this.add(child);
+      else this.callerSecrets(child);
+    }
   }
 
   text(value: string): string {
-    for (const secret of [...this.secrets].sort((a, b) => b.length - a.length)) value = value.split(secret).join(REDACTED);
+    this.sorted ??= [...this.secrets].sort((a, b) => b.length - a.length);
+    for (const secret of this.sorted) value = value.split(secret).join(REDACTED);
     return value;
   }
 
@@ -23,15 +111,129 @@ export class SecretRedactor {
     return value;
   }
 
-  payload(value: unknown): unknown {
-    if (typeof value === "string") return this.text(value)
-      .replace(/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g, REDACTED)
-      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, REDACTED)
-      .replace(/(\bAccountKey=)[^;\s]+/gi, `$1${REDACTED}`)
-      .replace(/([?&]sig=)[^&\s]+/gi, `$1${REDACTED}`);
-    if (Array.isArray(value)) return value.map((child) => this.payload(child));
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [this.text(key),
-      /^(?:password|secret|access[_-]?key|secret[_-]?key|x-apikeys|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|authorization|private[_-]?key|accountkey|sas[_-]?token)$/i.test(key) ? REDACTED : this.payload(child)]));
-    return value;
+  // `hide` keeps vendor secrets hidden whatever the switch says, for write previews.
+  payload(value: unknown, options: { hide?: boolean } = {}): unknown {
+    const hide = options.hide === true || !this.showSecrets, marker = options.hide ? REDACTED : this.hidden;
+    const walk = (child: unknown, parent?: string): unknown => {
+      if (typeof child === "string") return hide ? redactSecretText(this.text(child), marker) : redactJwts(redactPrivateKeys(this.text(child)));
+      if (Array.isArray(child)) return child.map((item) => walk(item, parent));
+      if (!child || typeof child !== "object" || json.isRawJSON(child)) return child;
+      const entries = Object.entries(child);
+      const holdsValue = (item: unknown) => item !== null && typeof item !== "boolean" && typeof item !== "number";
+      const paired = entries.some(([key, item]) => VENDOR_FIELD.test(key) && holdsValue(item));
+      const keyed = KEY_PARENT.test(parent ?? "") || entries.some(([key]) => KEY_SIBLING.test(key));
+      const secret = (key: string, item: unknown) => VENDOR_FIELD.test(key) && this.present(item)
+        || key === "tokens" && Array.isArray(item) && item.length > 0 && item.every((token) => typeof token === "string")
+        || key === "key" && keyed && this.present(item) || paired && CLIENT_ID_FIELD.test(key) && this.present(item);
+      return Object.fromEntries(entries.map(([key, item]) => [this.text(key), hide && secret(key, item) ? marker : walk(item, key)]));
+    };
+    return walk(value);
+  }
+
+  // A long text cut for a preview. The cut never splits a hidden value, and a
+  // hidden value past the cut is still shown as hidden.
+  truncate(value: string, limit: number): { text: string; length: number } | undefined {
+    const length = this.finish(value).value.length;
+    if (length <= limit) return undefined;
+    let end = Math.min(limit, value.length);
+    for (let pass = 0; pass < 2; pass++) for (const token of [this.hidden, REDACTED]) {
+      const start = value.lastIndexOf(token, end - 1);
+      if (start !== -1 && start + token.length > end) end = start + token.length;
+    }
+    const text = value.slice(0, end);
+    return { text: !text.includes(this.hidden) && value.includes(this.hidden, end) ? `${text}${this.hidden}` : text, length };
+  }
+
+  // Streams bytes with the tool's own keys and the caller's own secrets
+  // replaced, also when one is split over two chunks. Bytes are compared as
+  // latin1 text, which maps each byte to one character.
+  stream(): { push(chunk: Uint8Array): Uint8Array; end(): Uint8Array } {
+    const forms = [...this.secrets].map((secret) => Buffer.from(secret).toString("latin1")).sort((a, b) => b.length - a.length);
+    const longest = forms[0]?.length ?? 0;
+    const replace = (text: string) => { for (const form of forms) text = text.split(form).join(REDACTED); return text; };
+    let held = "";
+    return {
+      push: (chunk) => {
+        if (!longest) return chunk;
+        const text = held + Buffer.from(chunk).toString("latin1");
+        // Hold back only a tail that could start a secret.
+        let hold = 0;
+        for (const form of forms) {
+          for (let size = Math.min(form.length - 1, text.length); size > hold; size--) {
+            if (text.endsWith(form.slice(0, size))) { hold = size; break; }
+          }
+        }
+        let cut = text.length - hold;
+        // Move the cut before any secret it would split, until none is split.
+        for (let moved = true; moved;) {
+          moved = false;
+          for (const form of forms) {
+            const start = text.indexOf(form, Math.max(0, cut - form.length + 1));
+            if (start !== -1 && start < cut) { cut = start; moved = true; }
+          }
+        }
+        held = text.slice(cut);
+        return Buffer.from(replace(text.slice(0, cut)), "latin1");
+      },
+      end: () => { const rest = Buffer.from(replace(held), "latin1"); held = ""; return rest; },
+    };
+  }
+
+  // The preview text every command prints for a long value.
+  shorten(value: string, limit = 1000): string | undefined {
+    const cut = this.truncate(value, limit);
+    return cut && `${cut.text}... (truncated, ${cut.length} chars total)`;
+  }
+
+  // A value for a cursor. Hidden values become the placeholder, and their places
+  // are listed so a later run can show them as hidden again.
+  seal(value: unknown): { value: unknown; hidden: (string | number)[][] } {
+    const hidden: (string | number)[][] = [];
+    const visit = (child: unknown, path: (string | number)[]): unknown => {
+      if (typeof child === "string") {
+        if (!child.includes(this.hidden)) return child;
+        hidden.push(path);
+        return child.replaceAll(this.hidden, REDACTED);
+      }
+      if (Array.isArray(child)) return child.map((item, index) => visit(item, [...path, index]));
+      if (child && typeof child === "object") return Object.fromEntries(Object.entries(child).map(([key, item]) => [key, visit(item, [...path, key])]));
+      return child;
+    };
+    return { value: visit(value, []), hidden };
+  }
+
+  unseal(value: unknown, hidden: readonly (readonly (string | number)[])[] = []): unknown {
+    // With the switch on now, a value an earlier run hid stays the placeholder, without a notice.
+    if (this.showSecrets) return value;
+    const copy = structuredClone(value);
+    for (const path of hidden) {
+      let parent: unknown = copy;
+      for (const step of path.slice(0, -1)) parent = parent && typeof parent === "object" ? (parent as Record<string | number, unknown>)[step] : undefined;
+      const last = path.at(-1);
+      if (last === undefined || !parent || typeof parent !== "object" || !Object.hasOwn(parent, last)) continue;
+      const item = (parent as Record<string | number, unknown>)[last];
+      if (typeof item === "string") (parent as Record<string | number, unknown>)[last] = item.replaceAll(REDACTED, this.hidden);
+    }
+    return copy;
+  }
+
+  private present(value: unknown): boolean {
+    return value !== null && value !== undefined && value !== "" && value !== REDACTED && value !== this.hidden;
+  }
+
+  // Output as printed, and whether it holds a value hidden only because showSecrets is off.
+  finish<T>(value: T): { value: T; hidden: boolean } {
+    let hidden = false;
+    const visit = (child: unknown): unknown => {
+      if (typeof child === "string") {
+        if (!child.includes(this.hidden)) return child;
+        hidden = true;
+        return child.replaceAll(this.hidden, REDACTED);
+      }
+      if (Array.isArray(child)) return child.map(visit);
+      if (child && typeof child === "object" && !json.isRawJSON(child)) return Object.fromEntries(Object.entries(child).map(([key, item]) => [visit(key) as string, visit(item)]));
+      return child;
+    };
+    return { value: visit(value) as T, hidden };
   }
 }

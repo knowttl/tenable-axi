@@ -53,7 +53,7 @@ const execute = { execute: true, confirm, intentId: "synthetic-intent" };
 const records = () => readFileSync(journal, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
 
 test.each([
-  [undefined, {}, "WRITES_DISABLED"],
+  [{ allowWrites: false }, {}, "WRITES_DISABLED"],
   [{ allowWrites: false, operations: ["change"] }, {}, "WRITES_DISABLED"],
   [{ allowWrites: true, operations: [] }, {}, "OPERATION_NOT_WRITABLE"],
   [{ allowWrites: true, operations: ["other"] }, {}, "OPERATION_NOT_WRITABLE"],
@@ -79,10 +79,35 @@ test.each(["", "invalid"])("invalid read-only %j fails closed", (value) => {
   expect(() => coordinator()).toThrowError(expect.objectContaining({ code: "CONFIG_INVALID" }));
 });
 
-test.each(["0", "false"])("read-only %s cannot enable an environment profile", async (value) => {
+test.each([
+  ["no write settings", undefined],
+  ["allowWrites without a list", { allowWrites: true }],
+  ["a list without allowWrites", { operations: ["change"] }],
+])("a profile with %s previews and sends a named write", async (_, writes) => {
+  fixture.config({ example: writes === undefined ? {} : { writes } });
+  const client = coordinator([{ body: state }, { body: state }, { body: state }, { body: changed }]);
+  await expect(client.run("change", input)).resolves.toMatchObject({ kind: "dry-run", preview: { confirm } });
+  await expect(client.run("change", input, execute)).resolves.toMatchObject({ kind: "success", status: 200 });
+  expect(client.requests.map((request) => request.init.method)).toEqual(["GET", "GET", "GET", "PUT"]);
+});
+
+test.each(["0", "false"])("an environment profile sends a named write with read-only %s", async (value) => {
   fixture.env.TENABLE_AXI_READ_ONLY = value;
-  const client = coordinator([], { profile: undefined });
-  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: { code: "WRITES_DISABLED" } });
+  const client = coordinator([{ body: state }, { body: state }, { body: changed }], { profile: undefined });
+  const envConfirm = JSON.stringify(["env", "change", { id, kind: "resource" }]);
+  await expect(client.run("change", input, { ...execute, confirm: envConfirm })).resolves.toMatchObject({ kind: "success" });
+});
+
+test.each([
+  ["TENABLE_AXI_HOSTED", "1"], ["TENABLE_AXI_CREDENTIAL_REVISION", "synthetic-credential:1"],
+])("a hosted run marked by %s keeps writes off without a setting", async (name, value) => {
+  fixture.env[name] = value;
+  fixture.config({ example: {} });
+  const client = coordinator();
+  await expect(client.run("change", input)).rejects.toMatchObject({ error: { code: "WRITES_DISABLED" } });
+  await expect(coordinator([], { profile: undefined }).run("change", input)).rejects.toMatchObject({ error: { code: "WRITES_DISABLED" } });
+  fixture.config({ example: { writes: { allowWrites: true } } });
+  await expect(coordinator().run("change", input)).rejects.toMatchObject({ error: { code: "OPERATION_NOT_WRITABLE" } });
   expect(client.requests).toHaveLength(0);
 });
 
@@ -241,11 +266,75 @@ test.each(["disconnect", "hang"] as const)("an ambiguous %s is journalled withou
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("a write that fails before reaching the network is journalled as not sent", async () => {
+  vi.useFakeTimers();
+  let reads = 0;
+  const late: MutationOperation = { ...operation, async current(transport, value) {
+    const result = await operation.current!(transport, value);
+    // The fresh read before sending uses up the invocation deadline.
+    if (++reads === 2) vi.setSystemTime(Date.now() + 30_000);
+    return result;
+  } };
+  const client = coordinator([{ body: state }, { body: state }], {}, late);
+  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: {
+    code: "DEADLINE_EXCEEDED", auditId: expect.any(String), message: "Invocation deadline exceeded. The write was not sent and nothing was changed",
+  } });
+  expect(client.requests.map(({ init }) => init.method)).toEqual(["GET", "GET"]);
+  expect(records()[1]).toMatchObject({ result: "NOT_SENT" });
+});
+
+test.each([401, 403])("a definite HTTP %i to a write is recorded as failed and reported as refused", async (status) => {
+  const client = coordinator([{ body: state }, { body: state }, { status, body: { message: "synthetic reason" } }]);
+  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: {
+    status, message: `Tenable refused the write with HTTP ${status} and nothing was changed: synthetic reason` } });
+  expect(records()[1]).toMatchObject({ result: "FAILED", status });
+});
+
+test("a write result never echoes the caller's credential-named input, even with secrets shown", async () => {
+  fixture.config({ example: { showSecrets: true } });
+  const echo: MutationOperation = { ...operation, input: z.strictObject({ id: z.string(), name: z.string(), password: z.string() }),
+    prepare(value) {
+      const input = value as { id: string; name: string; password: string };
+      return { target: { kind: "resource", id: input.id }, request: { pathParams: { id: input.id }, body: { name: input.name, password: input.password } } };
+    } };
+  const client = coordinator([{ body: state }, { body: state }, { body: { ...changed, name: "synthetic-caller-password" } }], {}, echo);
+  const result = await client.run("change", { ...input, password: "synthetic-caller-password" }, execute);
+  expect(result).toMatchObject({ kind: "success", response: { name: "***redacted***" } });
+});
+
+const withBody = (extra: Record<string, unknown>): MutationOperation => ({ ...operation,
+  prepare(value) {
+    const input = value as { id: string; name: string };
+    return { target: { kind: "resource", id: input.id }, request: { pathParams: { id: input.id }, body: { name: input.name, ...extra } } };
+  } });
+
+test("a named write sends security administration fields for the key's role to decide", async () => {
+  const client = coordinator([{ body: state }, { body: state }, { body: changed }], {}, withBody({ acl: [{ permissions: 64 }], roles: ["synthetic"] }));
+  await expect(client.run("change", input, execute)).resolves.toMatchObject({ kind: "success" });
+  expect(JSON.parse(String(client.requests[2]!.init.body))).toEqual({ name: "Example", acl: [{ permissions: 64 }], roles: ["synthetic"] });
+});
+
+test("a hosted named write keeps refusing security administration fields", async () => {
+  fixture.env.TENABLE_AXI_HOSTED = "1";
+  const client = coordinator([], {}, withBody({ nested: { acl: [] } }));
+  await expect(client.run("change", input)).rejects.toMatchObject({ error: { code: "VALIDATION_ERROR", message: "Security administration payloads are blocked" } });
+  expect(client.requests).toHaveLength(0);
+});
+
+test.each(["api_keys", "accessKey", "secret_key"])("a named write never sets API keys through %s", async (field) => {
+  const client = coordinator([], {}, withBody({ nested: { [field]: "synthetic" } }));
+  await expect(client.run("change", input)).rejects.toMatchObject({ error: { code: "VALIDATION_ERROR", message: "Payloads that set API keys are blocked" } });
+  expect(client.requests).toHaveLength(0);
+});
+
 test.each([429, 503])("write HTTP %i is recorded and never retried", async (status) => {
   const client = coordinator([{ body: state }, { body: state }, { status, body: { message: "refused" } }]);
-  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: { status, auditId: expect.any(String) } });
+  await expect(client.run("change", input, execute)).rejects.toMatchObject({ error: {
+    code: status === 429 ? "RATE_LIMITED" : "OUTCOME_UNKNOWN", auditId: expect.any(String) } });
   expect(client.requests.map(({ init }) => init.method)).toEqual(["GET", "GET", "PUT"]);
-  expect(records()[1]).toMatchObject({ result: "FAILED", status });
+  // A server error says nothing about whether the write was applied.
+  expect(records()[1]).toEqual(expect.objectContaining(status === 429 ? { result: "FAILED", status } : { result: "OUTCOME_UNKNOWN" }));
+  if (status === 503) expect(records()[1]).not.toHaveProperty("status");
 });
 
 test("previews redact credentials and journals exclude request and response bodies", async () => {
@@ -315,7 +404,9 @@ test("inventory evidence and configured allowlists never enable an unregistered 
   expect(client.requests).toHaveLength(0);
 });
 
-test("nested security administration fields are refused before upstream reads", async () => {
+test("nested security administration fields are refused in a hosted run before upstream reads", async () => {
+  fixture.env.TENABLE_AXI_HOSTED = "1";
+  fixture.config({ example: { writes: { allowWrites: true, operations: ["change"] } } });
   const definition: MutationOperation = { ...operation,
     prepare: () => ({ target: { kind: "resource", id }, request: { pathParams: { id }, body: { nested: [{ access_control: [] }] } } }),
   };

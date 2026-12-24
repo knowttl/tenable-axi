@@ -108,13 +108,14 @@ Configured home reads up to five live cards; the optional hook reports local nam
 
 Exclude all \`create/update/delete/bulk-delete\`, \`tag assignment add/remove\` and \`raw write\` commands from read allowlists.
 \`command-effects.json\` in the package gives every command a read, write or local label.
-Named writes require a file profile's \`allowWrites\` and exact operation allowlist even for previews, followed by \`--execute\` and the exact preview \`--confirm\` string.
-\`raw write\` sends once immediately with no profile scope, preview, confirmation or journal.
+Without a write setting the key's Tenable role decides, and named writes still need a preview, then \`--execute\` and the exact preview \`--confirm\` string.
+A profile's \`writes.allowWrites: false\` or \`writes.operations\` list restricts them, previews included.
+\`raw write\` sends once immediately with no preview, confirmation or journal, and \`writes.allowWrites: false\` refuses it.
 \`TENABLE_AXI_READ_ONLY=1\` or \`true\` forces read-only, including for \`raw write\`.
-Unset, \`0\` or \`false\` leaves raw writes open for file profiles, subject to the path and body security blocks.
 An empty or malformed value fails closed with \`CONFIG_INVALID\`.
 Export downloads read remotely but create a local file at an explicit new output path; \`setup hooks\` changes local integration files and needs explicit installation intent.
-Users, roles, access control and credential minting are unavailable; raw HTTP is available through \`raw get\` and \`raw write\` on validated paths.
+Secret values Tenable returns show as \`***redacted***\` unless the profile sets \`showSecrets: true\`, or \`TENABLE_AXI_SHOW_SECRETS=true\` is set for an environment profile, and routes that create or show the tool's own keys are refused.
+Raw HTTP is available through \`raw get\` and \`raw write\` on validated paths, and raw JSON answers hide secret fields with the notice on stderr.
 
 ## Help and failures
 

@@ -19,14 +19,51 @@ function schemas(platform: NodeJS.Platform) {
     origin: z.literal(ORIGIN).default(ORIGIN),
     accessKey: secretRef.default({ env: "TENABLE_AXI_ACCESS_KEY" }),
     secretKey: secretRef.default({ env: "TENABLE_AXI_SECRET_KEY" }),
-    writes: z.strictObject({ allowWrites: z.boolean(), operations: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)) })
-      .default({ allowWrites: false, operations: [] }),
+    writes: z.strictObject({ allowWrites: z.boolean().optional(), operations: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).optional() }).optional(),
+    showSecrets: z.boolean().optional(),
   });
   return z.strictObject({ version: z.literal(1), defaultProfile: profileName.optional(), profiles: z.record(profileName, profile) })
     .refine((config) => config.defaultProfile === undefined || Object.hasOwn(config.profiles, config.defaultProfile));
 }
 export type Profile = z.infer<ReturnType<typeof schemas>>["profiles"][string];
 export type SelectedProfile = Profile & { name: string; source: "flag" | "env" | "env-profile" | "config-default" | "sole" };
+
+export const READ_ONLY_ENV = "TENABLE_AXI_READ_ONLY";
+export const HOSTED_ENV = "TENABLE_AXI_HOSTED";
+export const SHOW_SECRETS_ENV = "TENABLE_AXI_SHOW_SECRETS";
+
+export function envBoolean(name: string, env: NodeJS.ProcessEnv): boolean {
+  const value = env[name]?.toLowerCase();
+  if (value === undefined || value === "0" || value === "false") return false;
+  if (value === "1" || value === "true") return true;
+  throw new AxiError(`${name} must be 1, true, 0 or false`, "CONFIG_INVALID", [`Unset ${name} or set it to true or false`]);
+}
+
+// A host such as artium-axi marks its runs with TENABLE_AXI_HOSTED or by
+// binding the credential revision. Hosted runs keep the closed defaults.
+export function hostedRun(env: NodeJS.ProcessEnv): boolean {
+  return envBoolean(HOSTED_ENV, env) || env.TENABLE_AXI_CREDENTIAL_REVISION !== undefined;
+}
+
+// `allowWrites` is the on/off choice, and `writes` also needs a nonempty operation list when one is set.
+export type Access = Readonly<{ hosted: boolean; allowWrites: boolean; writes: boolean; operations?: readonly string[]; rawWrites: boolean; showSecrets: boolean }>;
+
+// Without a setting the Tenable key's own role decides what may be read and
+// written. A present setting only restricts, and TENABLE_AXI_READ_ONLY wins.
+export function profileAccess(profile: SelectedProfile, env: NodeJS.ProcessEnv): Access {
+  const hosted = hostedRun(env), forced = envBoolean(READ_ONLY_ENV, env), writes = profile.writes ?? {};
+  const closed = hosted && profile.source === "env-profile";
+  const operations = writes.operations ?? (hosted ? [] : undefined);
+  const allowWrites = !forced && !closed && (writes.allowWrites ?? !hosted);
+  return Object.freeze({ hosted, allowWrites, operations: operations && Object.freeze([...operations]),
+    writes: allowWrites && (operations === undefined || operations.length > 0),
+    rawWrites: !forced && !closed && (hosted || writes.allowWrites !== false),
+    showSecrets: secretsShown(profile, env) });
+}
+
+export function secretsShown(profile: SelectedProfile, env: NodeJS.ProcessEnv): boolean {
+  return !(hostedRun(env) && profile.source === "env-profile") && profile.showSecrets === true;
+}
 
 export function credentialStore(options: CredentialContext = {}, redactor = new SecretRedactor()) {
   const env = options.env ?? process.env;
@@ -36,7 +73,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
   const invalid = (message: string): never => { throw new AxiError(message, "CONFIG_INVALID", [
     "Use version: 1, named profiles, exact origin https://cloud.tenable.com and accessKey/secretKey SecretRefs; run tenable-axi auth status --help",
   ]); };
-  for (const name of ["TENABLE_AXI_ACCESS_KEY", "TENABLE_AXI_SECRET_KEY"]) redactor.add(env[name]);
+  for (const name of ["TENABLE_AXI_ACCESS_KEY", "TENABLE_AXI_SECRET_KEY"]) redactor.addCredential(env[name]);
   function configPath(explicit?: string): string {
     const selected = explicit ?? env.TENABLE_AXI_CONFIG;
     if (selected !== undefined && !selected.trim()) invalid("Config path must not be blank");
@@ -44,10 +81,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     return (platform === "win32" ? win32.join : join)(toolDirectory("config", env, platform, home), "config.json");
   }
   function readOnly(): boolean {
-    const value = env.TENABLE_AXI_READ_ONLY?.toLowerCase();
-    if (value === undefined || value === "0" || value === "false") return false;
-    if (value === "1" || value === "true") return true;
-    return invalid("Read-only override must be 1, true, 0 or false");
+    try { return envBoolean(READ_ONLY_ENV, env); } catch { return invalid("Read-only override must be 1, true, 0 or false"); }
   }
   function credentialBinding(): { id: string; revision: number } | undefined {
     const value = env.TENABLE_AXI_CREDENTIAL_REVISION;
@@ -73,8 +107,8 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
         for (const field of ["accessKey", "secretKey"]) {
           if (!(field in profile)) continue;
           const ref = profile[field];
-          if (typeof ref === "string") redactor.add(ref);
-          if (ref && typeof ref === "object" && "env" in ref && typeof ref.env === "string") redactor.add(env[ref.env]);
+          if (typeof ref === "string") redactor.addCredential(ref);
+          if (ref && typeof ref === "object" && "env" in ref && typeof ref.env === "string") redactor.addCredential(env[ref.env]);
         }
       }
     }
@@ -83,6 +117,13 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     return { path, config: parsed.data };
   }
   function select(config: ReturnType<typeof load>["config"], flag?: string): SelectedProfile {
+    const profile = selectProfile(config, flag);
+    redactor.showSecrets = secretsShown(profile, env);
+    return profile;
+  }
+  function selectProfile(config: ReturnType<typeof load>["config"], flag?: string): SelectedProfile {
+    // The switch applies only to an environment profile, but a mistyped value fails closed everywhere.
+    envBoolean(SHOW_SECRETS_ENV, env);
     const selected = flag ?? env.TENABLE_AXI_PROFILE;
     if (selected !== undefined && !profileName.safeParse(selected).success) invalid("Invalid selected profile name");
     if (selected === undefined && ["TENABLE_AXI_ACCESS_KEY", "TENABLE_AXI_SECRET_KEY", "TENABLE_AXI_ORIGIN"].some((name) => env[name] !== undefined)) {
@@ -90,7 +131,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
         return invalid("Incomplete or invalid env profile; set both credential sources and use the allowed origin");
       }
       return { origin: ORIGIN, accessKey: { env: "TENABLE_AXI_ACCESS_KEY" }, secretKey: { env: "TENABLE_AXI_SECRET_KEY" },
-        writes: { allowWrites: false, operations: [] }, name: "env", source: "env-profile" };
+        ...(env[SHOW_SECRETS_ENV] === undefined ? {} : { showSecrets: envBoolean(SHOW_SECRETS_ENV, env) }), name: "env", source: "env-profile" };
     }
     const names = Object.keys(config.profiles);
     const name = selected ?? config.defaultProfile ?? (names.length === 1 ? names[0] : undefined);
@@ -108,7 +149,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
         if (error instanceof AxiError) throw error;
         throw new AxiError(`Cannot read ${field} SecretRef file`, "AUTH_REQUIRED", ["Check the SecretRef file exists and is readable"]);
       }
-      redactor.add(value);
+      redactor.addCredential(value);
       if (!value?.trim()) throw new AxiError(`${field} is required`, "AUTH_REQUIRED", ["Set the selected accessKey and secretKey SecretRef sources; run tenable-axi auth status --help"]);
       if (/[;=\s\p{Cc}]/u.test(value)) invalid(`${field} contains a header delimiter or control character`);
       values[field] = value;
@@ -125,7 +166,7 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     return { profile: profile.name, source: profile.source, origin: profile.origin,
       // Report only the SecretRef kind: env variable names and secret file paths must not leak into status output.
       accessKey: "env" in profile.accessKey ? "env" : "file", secretKey: "env" in profile.secretKey ? "env" : "file",
-      readOnly: forced || !profile.writes.allowWrites || profile.writes.operations.length === 0 };
+      readOnly: forced || !profileAccess(profile, env).writes };
   }
   function list(explicit?: string) {
     readOnly();
@@ -133,5 +174,6 @@ export function credentialStore(options: CredentialContext = {}, redactor = new 
     return { profiles: Object.entries(loaded.config.profiles).map(([name, profile]) => ({ name, origin: profile.origin, default: name === loaded.config.defaultProfile })),
       count: Object.keys(loaded.config.profiles).length, config: loaded.path };
   }
-  return { configPath, statePath: () => toolDirectory("state", env, platform, home), readOnly, credentialBinding, load, select, credentials, status, list, redactor };
+  return { configPath, statePath: () => toolDirectory("state", env, platform, home), readOnly, credentialBinding, load, select, credentials, status, list, redactor,
+    access: (profile: SelectedProfile) => profileAccess(profile, env), hosted: () => hostedRun(env) };
 }

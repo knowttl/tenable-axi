@@ -20,6 +20,7 @@ User setup honors `CLAUDE_CONFIG_DIR` (default `~/.claude`), `CODEX_HOME` (defau
 Project hook destinations remain `.claude`, `.codex`, and `.opencode` under the working directory.
 Setup never creates or edits Codex's `config.toml`.
 Codex 0.124 and later run hooks by default, so set `[features] hooks = true` there yourself only if you turned hooks off.
+On Codex 0.124.0 to 0.128.0 the setting is named `codex_hooks`.
 No repository-local Tenable configuration is discovered automatically.
 To remove user hooks, remove only entries containing `tenable-axi-hook` from `settings.json` in the active Claude configuration directory and `hooks.json` in the active Codex directory, and the managed `plugins/axi-tenable-axi-hook.js` under OpenCode's active configuration directory.
 For project scope, remove the corresponding `.claude/settings.json`, `.codex/hooks.json` entries and `.opencode/plugins/axi-tenable-axi-hook.js` under that project.
