@@ -195,3 +195,28 @@ test("adds no notice when only the tool's own key was hidden", async () => {
   expect(result.data.assets[0].custom_meta).toEqual({ note: `key ${REDACTED}` });
   expect(notices(result.data.help)).toBe(0);
 });
+
+test("gives no notice for a text secret that is already the placeholder or the tool's own hidden key", async () => {
+  const note = `X-ApiKeys: accessKey=${syntheticKeys.accessKey}; secretKey=${syntheticKeys.secretKey}\nX-ApiKeys: accessKey=${REDACTED}; secretKey=${REDACTED}`
+    + `\nnext?token=${REDACTED}&a=1 Authorization: Bearer ${syntheticKeys.secretKey}`;
+  const result = await assets(fixture({}), { note });
+  expect(result.data.assets[0].custom_meta.note).toBe(`X-ApiKeys: ${REDACTED}\nX-ApiKeys: accessKey=${REDACTED}; secretKey=${REDACTED}`
+    + `\nnext?token=${REDACTED}&a=1 Authorization: Bearer ${REDACTED}`);
+  expect(notices(result.data.help)).toBe(0);
+  const fresh = await assets(fixture({}), { note: `X-ApiKeys: accessKey=${REDACTED}; secretKey=synthetic-vendor-key` });
+  expect(fresh.data.assets[0].custom_meta.note).toBe(`X-ApiKeys: ${REDACTED}`);
+  expect(notices(fresh.data.help)).toBe(1);
+});
+
+test("hides lowercase percent-encoded forms of the tool's own keys, also in errors", async () => {
+  const keys = { TENABLE_AXI_ACCESS_KEY: "synthetic?access>key/1", TENABLE_AXI_SECRET_KEY: "synthetic?secret>key+2" };
+  const lower = (text: string) => encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase());
+  const encoded = [0, 1, 2].map((pad) => Buffer.from(`${"x".repeat(pad)}${keys.TENABLE_AXI_SECRET_KEY}tail`).toString("base64"));
+  const meta = { echo: [lower(keys.TENABLE_AXI_ACCESS_KEY), lower(keys.TENABLE_AXI_SECRET_KEY), ...encoded.map(lower)].join(" ") };
+  const read = await assets(fixture({ showSecrets: true }, keys), meta);
+  expect(read.stdout).not.toMatch(/%3f|%3e|%2f|%2b/);
+  expect(notices(read.data.help)).toBe(0);
+  const failed = await fixture({}, keys).run(["asset", "list"], [{ status: 400, body: { message: `bad ${lower(keys.TENABLE_AXI_SECRET_KEY)}` } }]);
+  expect(failed.stdout).not.toContain(lower(keys.TENABLE_AXI_SECRET_KEY));
+  expect(failed.data.error.message).toBe("bad [REDACTED]");
+});

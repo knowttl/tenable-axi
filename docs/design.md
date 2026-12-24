@@ -193,7 +193,7 @@ Private writes are atomic and flushed, with bounded Windows rename retries per t
 Windows DACL verification belongs in `auth status` and `doctor`, with injectable platform/ACL seams for offline tests.
 Use stable credential errors `AUTH_REQUIRED`, `CONFIG_INVALID`, `CONFIG_INSECURE`, `PROFILE_REQUIRED`, `PROFILE_AMBIGUOUS`, and `PROFILE_NOT_FOUND`, reserving `CONFIG_MOVED` for any explicitly supported future migration.
 
-Register exact access/secret values and the complete composed header, including its actual spacing, in raw, JSON-escaped, and URL-encoded forms.
+Register exact access/secret values and the complete composed header, including its actual spacing, in raw, JSON-escaped, and URL-encoded forms, with upper and lower case percent escapes.
 Redact stdout, stderr, errors, previews, downloaded content where applicable, and journal records, except for successful raw response bytes as described in [shipped behavior](behavior.md#raw-api).
 Also apply key-name and secret-pattern redaction to other upstream JSON; never show request headers.
 Use a dedicated least-privilege Tenable user per integration with only the modules and explicit writes needed.

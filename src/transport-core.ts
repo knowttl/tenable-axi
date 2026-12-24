@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ResponseDiagnostics } from "./response-diagnostics.js";
-import { redactSecretText } from "./redact.js";
+import { percentForms, redactSecretText } from "./redact.js";
 
 export const TENABLE_ORIGIN = "https://cloud.tenable.com";
 export type ApiKeys = Readonly<{ accessKey: string; secretKey: string }>;
@@ -82,7 +82,7 @@ export function constructTransport(options: TransportOptions, dependencies: {
   }
   const header = `accessKey=${accessKey}; secretKey=${secretKey}`;
   const secrets = [accessKey, secretKey, header].flatMap((value) =>
-    [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]).sort((a, b) => b.length - a.length);
+    [value, JSON.stringify(value).slice(1, -1), ...percentForms(value)]).sort((a, b) => b.length - a.length);
   const redact = (text: string): string => {
     for (const secret of secrets) text = text.split(secret).join("[REDACTED]");
     return redactSecretText(text, "[REDACTED]").replace(/(?:accessKey|secretKey|api[_-]?key|authorization|password|token)["']?\s*[=:]\s*["']?[^\s,;}"']+/gi,

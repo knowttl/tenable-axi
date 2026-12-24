@@ -12,11 +12,26 @@ const KEY_SIBLING = /^(?:linked|(?:scanner|sensor)[_-]?(?:id|uuid))$/i;
 const TEXT_SECRETS: readonly RegExp[] = [/(\bAccountKey=)[^;\s]+/gi, /([?&]sig=)[^&\s#]+/gi,
   /(\b(?:access_|id_|refresh_|auth_|bearer_)?token=)[^&\s#;]+/gi, /(\bAuthorization:[ \t]*Bearer[ \t]+)[^\s,;]+/gi, /(\bX-ApiKeys:[ \t]*)[^\r\n]+/gi];
 
+// A text pattern leaves a value alone that is already hidden, by Tenable or
+// by the registry, so the notice follows only new hidden values.
+const alreadyHidden = (value: string, marker: string): boolean => {
+  const placeholders = [REDACTED, "[REDACTED]", marker];
+  return placeholders.some((placeholder) => value.includes(placeholder))
+    && placeholders.reduce((rest, placeholder) => rest.replaceAll(placeholder, ""), value).replace(/\b\w+=/g, "").replace(/[\s;,]/g, "") === "";
+};
+
 // Vendor text such as an error reason, with private key blocks, JWTs and secrets in text hidden.
 export function redactSecretText(text: string, marker = REDACTED): string {
   let result = redactJwts(redactPrivateKeys(text));
-  for (const pattern of TEXT_SECRETS) result = result.replace(pattern, `$1${marker}`);
+  for (const pattern of TEXT_SECRETS) result = result.replace(pattern,
+    (match, prefix: string) => alreadyHidden(match.slice(prefix.length), marker) ? match : `${prefix}${marker}`);
   return result;
+}
+
+// Percent-encoding may come back with upper or lower case hex digits.
+export function percentForms(text: string): string[] {
+  const upper = encodeURIComponent(text);
+  return [upper, upper.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase())];
 }
 
 type RawJson = { rawJSON: string };
@@ -70,7 +85,7 @@ export class SecretRedactor {
     if (!secret) return;
     this.secrets.add(secret);
     this.secrets.add(JSON.stringify(secret).slice(1, -1));
-    if (secret.isWellFormed()) this.secrets.add(encodeURIComponent(secret));
+    if (secret.isWellFormed()) for (const form of percentForms(secret)) this.secrets.add(form);
     this.sorted = undefined;
   }
 
@@ -84,7 +99,7 @@ export class SecretRedactor {
     for (const offset of [0, 1, 2]) {
       const core = Buffer.concat([Buffer.alloc(offset), bytes]).toString("base64")
         .slice(Math.ceil(offset * 8 / 6), Math.floor((offset + bytes.length) * 8 / 6));
-      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), encodeURIComponent(core), core.replaceAll("/", "\\/")]) this.secrets.add(form);
+      for (const form of [core, core.replaceAll("+", "-").replaceAll("/", "_"), ...percentForms(core), core.replaceAll("/", "\\/")]) this.secrets.add(form);
     }
     this.sorted = undefined;
   }
