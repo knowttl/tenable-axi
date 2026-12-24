@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/knowttl/tenable-axi/compare/v0.2.1...v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* refuse dotted key routes in hosted raw calls again ([#72](https://github.com/knowttl/tenable-axi/issues/72)) ([73f070d](https://github.com/knowttl/tenable-axi/commit/73f070d66e622b1bf56ab55e8880da24da744ba7))
+
 ## [0.2.1](https://github.com/knowttl/tenable-axi/compare/v0.2.0...v0.2.1) (2026-12-24)
 
 
